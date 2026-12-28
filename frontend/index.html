@@ -1,0 +1,191 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>AI Interviewer</title>
+    <link rel="stylesheet" href="/assets/styles.css" />
+  </head>
+  <body>
+    <header class="topbar">
+      <button class="brand" id="brandButton" aria-label="Return to welcome">
+        <span class="brand-mark">AI</span>
+        <span>Interviewer</span>
+      </button>
+      <div class="topbar-actions">
+        <span class="practice-badge"><span></span> Practice mode</span>
+        <button class="icon-button" id="privacyButton" aria-label="Privacy notice">i</button>
+      </div>
+    </header>
+
+    <main class="shell">
+      <section id="welcomeView" class="view active">
+        <div class="welcome-card">
+          <div class="eyebrow">YOUR INTERVIEW COACH</div>
+          <h1>Practice smarter.<br /><span>Interview with confidence.</span></h1>
+          <p class="lead">
+            Upload your resume and rehearse for the role you want.
+            Receive clear, practical feedback at the end.
+          </p>
+          <button class="primary-button" id="startButton">Start practice interview <span>→</span></button>
+          <div class="feature-row">
+            <div><strong>01</strong><span>Resume-aware questions</span></div>
+            <div><strong>02</strong><span>Structured feedback</span></div>
+            <div><strong>03</strong><span>Private session</span></div>
+          </div>
+        </div>
+      </section>
+
+      <section id="setupView" class="view">
+        <div class="progress-rail">
+          <div class="progress-step active"><span>1</span><b>Details</b></div>
+          <div class="progress-step"><span>2</span><b>Resume</b></div>
+          <div class="progress-step"><span>3</span><b>Mode</b></div>
+        </div>
+        <div class="panel setup-panel">
+          <div id="detailsStep" class="step active">
+            <div class="panel-heading">
+              <div class="eyebrow">LET'S PERSONALIZE IT</div>
+              <h2>Who are you interviewing for?</h2>
+            </div>
+            <form id="detailsForm" class="form-grid">
+              <label>
+                <span>Your name</span>
+                <input id="candidateName" name="name" autocomplete="name" placeholder="e.g. Asha Patel" required />
+              </label>
+              <label>
+                <span>Target role</span>
+                <input id="targetRole" name="targetRole" placeholder="e.g. Python Developer" required />
+              </label>
+              <button class="primary-button" type="submit">Continue <span>→</span></button>
+            </form>
+          </div>
+
+          <div id="resumeStep" class="step">
+            <div class="panel-heading">
+              <div class="eyebrow">ADD YOUR EXPERIENCE</div>
+              <h2>Upload your resume</h2>
+              <p>PDF only, up to 5 MB. We will extract the text and use it only to personalize this interview.</p>
+            </div>
+            <div id="dropZone" class="drop-zone">
+              <input id="resumeFile" type="file" accept=".pdf,application/pdf" />
+              <div class="upload-icon">PDF</div>
+              <strong id="fileLabel">Choose a PDF resume</strong>
+              <span>or drag and drop it here</span>
+            </div>
+            <div id="resumeSummary" class="summary-card hidden"></div>
+            <div class="button-row">
+              <button class="secondary-button" id="backDetails">Back</button>
+              <button class="primary-button" id="continueMode" disabled>Continue <span>→</span></button>
+            </div>
+          </div>
+
+          <div id="modeStep" class="step">
+            <div class="panel-heading">
+              <div class="eyebrow">CHOOSE YOUR FORMAT</div>
+              <h2>How would you like to practise?</h2>
+            </div>
+            <div class="mode-grid">
+              <button class="mode-card selected" id="textMode" data-mode="text">
+                <span class="mode-icon">Aa</span>
+                <strong>Text interview</strong>
+                <p>Type your answers at your own pace.</p>
+                <span class="selected-label">Selected</span>
+              </button>
+              <button class="mode-card" id="videoMode" data-mode="video">
+                <span class="mode-icon">◉</span>
+                <strong>Video interview</strong>
+                <p>Talk with your configured Beyond Presence AI interviewer.</p>
+                <span class="selected-label">AI avatar</span>
+              </button>
+            </div>
+            <div class="button-row">
+              <button class="secondary-button" id="backResume">Back</button>
+              <button class="primary-button" id="startInterview">Begin interview <span>→</span></button>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <section id="interviewView" class="view">
+        <div class="interview-layout">
+          <aside class="interview-sidebar">
+            <div>
+              <span class="sidebar-label">INTERVIEW</span>
+              <h3 id="interviewRole">Target role</h3>
+            </div>
+            <div class="progress-ring" id="progressRing"><span id="progressText">0%</span></div>
+            <button class="finish-button" id="finishButton">Finish interview</button>
+          </aside>
+          <div class="video-interview-panel hidden" id="videoInterviewPanel">
+            <div class="chat-header">
+              <div>
+                <span class="eyebrow">AI VIDEO INTERVIEW</span>
+                <h2>Live with your AI interviewer</h2>
+              </div>
+            </div>
+            <iframe
+              id="videoInterviewFrame"
+              title="Beyond Presence AI video interview"
+              allow="camera; microphone; autoplay; fullscreen"
+              referrerpolicy="no-referrer"
+            ></iframe>
+            <p class="video-note">Your voice and video are processed by Beyond Presence. Video interviews do not generate the text-mode score report.</p>
+          </div>
+          <div class="chat-panel" id="textInterviewPanel">
+            <div class="chat-header">
+              <div>
+                <span class="eyebrow">AI INTERVIEWER</span>
+                <h2 id="questionNumber">Question 1</h2>
+              </div>
+              <span id="categoryBadge" class="category-badge">Technical</span>
+            </div>
+            <div id="chatMessages" class="chat-messages" aria-live="polite"></div>
+            <form id="answerForm" class="answer-form">
+              <label for="answerInput" class="sr-only">Your answer</label>
+              <textarea id="answerInput" placeholder="Type your answer here..." rows="5" required></textarea>
+              <div class="answer-actions">
+                <span id="answerStatus">Use specific examples where possible</span>
+                <button class="primary-button" id="submitAnswer" type="submit">Submit answer <span>→</span></button>
+              </div>
+            </form>
+          </div>
+        </div>
+      </section>
+
+      <section id="videoCompleteView" class="view">
+        <div class="results-header">
+          <div class="eyebrow">VIDEO INTERVIEW COMPLETE</div>
+          <h2>Thanks for practising</h2>
+          <p>Your video conversation was handled by Beyond Presence. This mode does not produce the text interview score report.</p>
+          <a href="https://bey.studio/conversations" target="_blank" rel="noopener noreferrer">View conversation in Beyond Presence Studio</a>
+          <div class="report-actions">
+            <button class="primary-button" id="newVideoInterview">Start a new interview</button>
+          </div>
+        </div>
+      </section>
+
+      <section id="resultsView" class="view">
+        <div class="results-header">
+          <div class="eyebrow">INTERVIEW COMPLETE</div>
+          <h2>Your practice report</h2>
+        </div>
+        <div id="resultsContent" class="results-content"></div>
+      </section>
+    </main>
+
+    <div id="privacyModal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="privacyTitle">
+      <div class="modal-card">
+        <button class="modal-close" id="closePrivacy" aria-label="Close">×</button>
+        <div class="eyebrow">PRIVACY NOTICE</div>
+        <h2 id="privacyTitle">How your information is used</h2>
+        <p>Text interviews send resume text and answers to Groq for questions and feedback. Video interviews use Beyond Presence for the live voice/video conversation; video mode does not generate this app's score report.</p>
+        <p>Do not upload a resume containing sensitive information you do not want processed by an external service.</p>
+        <button class="primary-button" id="deleteSession">Delete this session</button>
+      </div>
+    </div>
+    <div id="toast" class="toast" role="status"></div>
+
+    <script src="/assets/app.js"></script>
+  </body>
+</html>
