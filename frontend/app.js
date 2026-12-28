@@ -287,7 +287,7 @@ function renderResults(report) {
   `).join("");
   const feedbackItems = report.question_feedback.map((item) => `
     <div class="feedback-item">
-      <small>${item.question_id} · Score ${item.score}/5</small>
+      <small>${escapeHtml(item.question_id)} · Score ${item.score}/5</small>
       <p><strong>Question:</strong> ${escapeHtml(item.question)}</p>
       <p>${escapeHtml(item.feedback || "No detailed feedback was available.")}</p>
     </div>

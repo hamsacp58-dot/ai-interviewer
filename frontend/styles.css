@@ -32,6 +32,8 @@ button { cursor: pointer; }
 .brand { border: 0; background: none; display: flex; align-items: center; gap: 10px; color: var(--ink); font-weight: 800; }
 .brand-mark { width: 38px; height: 38px; display: grid; place-items: center; border-radius: 50%; background: var(--ink); color: white; font-size: 13px; }
 .topbar-actions { display: flex; align-items: center; gap: 12px; }
+.live-demo-link { padding: 8px 12px; border: 1px solid var(--green); border-radius: 999px; color: var(--green-dark); background: white; font-size: 12px; font-weight: 800; text-decoration: none; }
+.live-demo-link:hover { background: var(--mint); }
 .practice-badge { padding: 8px 12px; border-radius: 999px; background: white; border: 1px solid var(--line); font-size: 12px; font-weight: 700; }
 .practice-badge span { display: inline-block; width: 7px; height: 7px; border-radius: 50%; background: #65b78d; margin-right: 6px; }
 .icon-button { width: 32px; height: 32px; border: 1px solid var(--line); border-radius: 50%; background: white; color: var(--ink); font-weight: 800; }

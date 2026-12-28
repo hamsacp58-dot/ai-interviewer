@@ -4,6 +4,7 @@ from app.core.config import settings
 from app.core.security import generate_id
 from app.database import connect, json_rows, json_value, utc_now
 from app.services.pdf_service import PDFValidationError, extract_pdf_text, validate_pdf_bytes
+from app.services.groq_service import GroqServiceError
 from app.services.resume_service import analyze_resume
 
 router = APIRouter(prefix="/api/interviews", tags=["resumes"])
@@ -16,17 +17,16 @@ async def upload_resume(interview_id: str, file: UploadFile = File(...)):
     if not row:
         raise HTTPException(status_code=404, detail="Interview session not found.")
 
-    data = await file.read()
     max_bytes = settings.max_resume_size_mb * 1024 * 1024
+    data = await file.read(max_bytes + 1)
     try:
         validate_pdf_bytes(data, file.filename or "", max_bytes)
         extracted_text = extract_pdf_text(data)
         summary = analyze_resume(extracted_text)
     except PDFValidationError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
-    except Exception as exc:
-        detail = str(exc)
-        raise HTTPException(status_code=502, detail=detail) from exc
+    except GroqServiceError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
 
     resume_id = generate_id()
     now = utc_now()

@@ -1,4 +1,5 @@
 import io
+from xml.sax.saxutils import escape
 
 from fastapi import APIRouter, HTTPException
 from fastapi.responses import StreamingResponse
@@ -40,10 +41,10 @@ def download_pdf(interview_id: str):
     story = [
         Paragraph("AI Interviewer - Practice Report", styles["Title"]),
         Spacer(1, 12),
-        Paragraph(f"<b>Candidate:</b> {report['candidate_name']}", styles["BodyText"]),
-        Paragraph(f"<b>Target role:</b> {report['target_role']}", styles["BodyText"]),
-        Paragraph(f"<b>Date:</b> {report['interview_date']}", styles["BodyText"]),
-        Paragraph(f"<b>Mode:</b> {report['interview_mode']}", styles["BodyText"]),
+        Paragraph(f"<b>Candidate:</b> {escape(str(report['candidate_name']))}", styles["BodyText"]),
+        Paragraph(f"<b>Target role:</b> {escape(str(report['target_role']))}", styles["BodyText"]),
+        Paragraph(f"<b>Date:</b> {escape(str(report['interview_date']))}", styles["BodyText"]),
+        Paragraph(f"<b>Mode:</b> {escape(str(report['interview_mode']))}", styles["BodyText"]),
         Paragraph(f"<b>Overall score:</b> {report['overall_score']} / 100", styles["Heading2"]),
     ]
 
@@ -52,21 +53,24 @@ def download_pdf(interview_id: str):
         text = "Not assessed"
         if value["status"] == "assessed":
             text = f"{value['score']}%"
-        story.append(Paragraph(f"{key.replace('_', ' ').title()}: {text}", styles["BodyText"]))
+        story.append(Paragraph(f"{escape(key.replace('_', ' ').title())}: {escape(text)}", styles["BodyText"]))
 
     story.append(Paragraph("Strengths", styles["Heading2"]))
     for item in report["strengths"]:
-        story.append(Paragraph(f"- {item}", styles["BodyText"]))
+        story.append(Paragraph(f"- {escape(str(item))}", styles["BodyText"]))
     story.append(Paragraph("Areas to improve", styles["Heading2"]))
     for item in report["areas_to_improve"]:
-        story.append(Paragraph(f"- {item}", styles["BodyText"]))
+        story.append(Paragraph(f"- {escape(str(item))}", styles["BodyText"]))
     story.append(Paragraph("Question feedback", styles["Heading2"]))
     for item in report["question_feedback"]:
-        story.append(Paragraph(f"<b>{item['question_id']}:</b> {item['question']}", styles["BodyText"]))
+        story.append(Paragraph(
+            f"<b>{escape(str(item['question_id']))}:</b> {escape(str(item['question']))}",
+            styles["BodyText"],
+        ))
         story.append(Paragraph(f"Score: {item['score']} / 5", styles["BodyText"]))
-        story.append(Paragraph(item["feedback"], styles["BodyText"]))
+        story.append(Paragraph(escape(str(item["feedback"])), styles["BodyText"]))
         story.append(Spacer(1, 8))
-    story.append(Paragraph(report["feedback_disclaimer"], styles["Italic"]))
+    story.append(Paragraph(escape(str(report["feedback_disclaimer"])), styles["Italic"]))
     document.build(story)
     buffer.seek(0)
     return StreamingResponse(

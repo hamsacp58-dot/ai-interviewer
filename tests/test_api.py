@@ -1,8 +1,9 @@
 from fastapi.testclient import TestClient
 
 from app.main import app
-from app.database import connect, utc_now
+from app.database import connect, json_value, utc_now
 from app.core.security import generate_id
+from app.core.config import settings
 
 client = TestClient(app)
 
@@ -27,6 +28,78 @@ def test_create_candidate():
     body = response.json()
     assert body["status"] == "created"
     assert body["interview_id"]
+
+
+def test_resume_upload_rejects_oversized_file_without_processing():
+    candidate = client.post(
+        "/api/candidates",
+        json={"name": "Size Test", "target_role": "Developer"},
+    ).json()
+    max_bytes = settings.max_resume_size_mb * 1024 * 1024
+    oversized_pdf = b"%PDF-" + b"x" * max_bytes
+
+    try:
+        response = client.post(
+            f"/api/interviews/{candidate['interview_id']}/resume",
+            files={"file": ("large.pdf", oversized_pdf, "application/pdf")},
+        )
+        assert response.status_code == 400
+        assert "size limit" in response.json()["detail"]
+    finally:
+        client.delete(f"/api/interviews/{candidate['interview_id']}")
+
+
+def test_report_pdf_escapes_html_like_content():
+    candidate = client.post(
+        "/api/candidates",
+        json={"name": "PDF Test", "target_role": "Developer"},
+    ).json()
+    interview_id = candidate["interview_id"]
+    report = {
+        "candidate_name": "<unknown>",
+        "target_role": "<script>alert(1)</script>",
+        "interview_date": "2026-12-28",
+        "interview_mode": "text",
+        "overall_score": 80,
+        "category_scores": {},
+        "strengths": ["<unknown>"],
+        "areas_to_improve": ["<unknown>"],
+        "question_feedback": [
+            {
+                "question_id": "<unknown>",
+                "question": "<unknown>",
+                "score": 4,
+                "feedback": "<unknown>",
+            }
+        ],
+        "feedback_disclaimer": "<unknown>",
+        "score_disclaimer": "<unknown>",
+    }
+
+    with connect() as conn:
+        conn.execute(
+            """INSERT INTO reports
+               (id, interview_id, overall_score, category_scores, strengths, improvements,
+                report_json, created_at)
+               VALUES (?, ?, ?, ?, ?, ?, ?, ?)""",
+            (
+                generate_id(),
+                interview_id,
+                report["overall_score"],
+                json_value(report["category_scores"]),
+                json_value(report["strengths"]),
+                json_value(report["areas_to_improve"]),
+                json_value(report),
+                utc_now(),
+            ),
+        )
+
+    try:
+        response = client.get(f"/api/interviews/{interview_id}/report/pdf")
+        assert response.status_code == 200
+        assert response.content.startswith(b"%PDF-")
+    finally:
+        client.delete(f"/api/interviews/{interview_id}")
 
 
 def test_video_start_uses_managed_agent_without_text_question_plan(monkeypatch):

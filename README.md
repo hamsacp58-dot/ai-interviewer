@@ -1,64 +1,137 @@
 # AI Interviewer
 
-AI Interviewer is a resume-aware mock interview platform built with FastAPI, SQLite, Groq, and a responsive browser frontend.
+AI Interviewer is a resume-aware mock interview app for practising interviews for a chosen role. It extracts text from a PDF resume, uses Groq to create a question plan and evaluate text answers, and produces a practice report.
+
+This is a practice tool, not a hiring or employability assessment.
+
+## Live demo
+
+The public demo URL will be added here after deployment is complete and the deployed site has been tested. The deployment uses Render's free web service; it may take about a minute to wake after inactivity, and its temporary SQLite data can be lost when it sleeps, restarts, or redeploys.
+
+## Deploy on Render
+
+The root `render.yaml` defines the app as a free Python web service. To deploy:
+
+1. Sign in to Render and choose **New → Blueprint**.
+2. Connect `hamsacp58-dot/ai-interviewer` and select the `main` branch.
+3. Review the Blueprint and choose the **Free** plan; do not upgrade to a paid service.
+4. Enter your Groq API key as the `GROQ_API_KEY` secret in Render. Never put it in this repository or share it in chat.
+5. Create the service and wait for the deployment to finish. Render assigns the real `onrender.com` address.
+6. Open that address and check `/api/health`. Add the actual URL to this section and the repository's GitHub Website field only after the deployment has been verified.
+
+The public service has no user authentication and uses an ephemeral filesystem. Do not use it for sensitive resumes or production data. Free instances sleep after inactivity, and local SQLite data is discarded on sleep/restart/redeploy. Text interview features need a working Groq key; video mode additionally needs the Beyond Presence key and Managed Agent ID configured securely in Render.
 
 ## Features
 
 - Candidate name and target-role setup
-- PDF resume validation and text extraction
-- Groq-powered resume analysis and personalised question plans
-- Text-based one-question-at-a-time interviews
-- Answer evaluation against a transparent 0-5 rubric
-- 0-100 overall and category-level reports
-- PDF report download
-- Privacy controls and session deletion
-- Video mode with a clear provider configuration fallback
+- PDF resume validation, text extraction, and AI-generated summary
+- Role- and resume-aware text interview questions
+- AI answer feedback using a five-category rubric
+- Overall and category scores, strengths, and improvement suggestions
+- Downloadable PDF report
+- Session deletion from the privacy dialog
+- Optional Beyond Presence video-agent embed
 
-## Setup
+## Technology
+
+- Python 3.10+
+- FastAPI and Uvicorn for the API and web server
+- SQLite for interview data
+- Groq API for resume analysis, question generation, and answer evaluation
+- PyMuPDF for PDF text extraction
+- ReportLab for PDF reports
+- HTML, CSS, and vanilla JavaScript for the browser frontend
+
+## Project structure
+
+```text
+app/
+  api/routes/       Candidate, resume, interview, and report endpoints
+  core/             Settings and ID helpers
+  models/           Data model definitions
+  schemas/          Pydantic request/response schemas
+  services/         Groq, PDF, resume, scoring, and video-provider logic
+frontend/           Browser UI (HTML, CSS, JavaScript)
+tests/              Pytest tests
+uploads/            Placeholder only; uploaded PDF files are not stored here
+.env.example        Safe environment-variable template
+requirements.txt    Python dependencies
+```
+
+## Requirements
+
+- Python 3.10 or later
+- A Groq API key for the text interview workflow
+- Beyond Presence API key and Managed Agent ID only if you configure video mode
+
+## Setup (Windows PowerShell)
+
+From the project directory:
 
 ```powershell
 python -m venv .venv
 .venv\Scripts\Activate.ps1
 pip install -r requirements.txt
-copy .env.example .env
+Copy-Item .env.example .env
 ```
 
-Set `GROQ_API_KEY` and optionally `GROQ_MODEL` in `.env`.
+Edit `.env` and set your own provider credentials. Never commit `.env`; it is excluded by `.gitignore`.
 
-Run the app:
+```dotenv
+GROQ_API_KEY=replace_with_your_groq_api_key
+GROQ_MODEL=openai/gpt-oss-20b
+
+# Only needed for video mode:
+BEYOND_PRESENCE_API_KEY=replace_with_your_beyond_presence_api_key
+BEYOND_PRESENCE_AGENT_ID=replace_with_your_managed_agent_id
+
+# Optional settings (defaults shown):
+DATABASE_URL=sqlite:///./ai_interviewer.db
+MAX_RESUME_SIZE_MB=5
+MAX_INTERVIEW_QUESTIONS=8
+CORS_ORIGINS=http://localhost:8000,http://127.0.0.1:8000
+```
+
+Replace the example credential values with real credentials in your local `.env`. The values above are placeholders, not working keys. Keep API keys private and review each provider's data-handling terms before sending resume text, answers, voice, or video to it.
+
+## Run
+
+With the virtual environment activated:
 
 ```powershell
 uvicorn app.main:app --reload
 ```
 
-Open `http://127.0.0.1:8000`.
+Open <http://127.0.0.1:8000>. FastAPI's interactive API documentation is available at <http://127.0.0.1:8000/docs>.
 
 ## API
 
-- `POST /api/candidates`
-- `POST /api/interviews/{interview_id}/resume`
-- `GET /api/interviews/{interview_id}/resume-summary`
-- `POST /api/interviews/{interview_id}/start`
-- `GET /api/interviews/{interview_id}/question`
-- `POST /api/interviews/{interview_id}/answer`
-- `POST /api/interviews/{interview_id}/finish`
-- `GET /api/interviews/{interview_id}/report`
-- `GET /api/interviews/{interview_id}/report/pdf`
-- `DELETE /api/interviews/{interview_id}`
-- `GET /api/health`
+| Method | Endpoint | Purpose |
+| --- | --- | --- |
+| `GET` | `/api/health` | Health and Groq-configuration status |
+| `POST` | `/api/candidates` | Create a candidate and interview session |
+| `POST` | `/api/interviews/{interview_id}/resume` | Upload and analyze a PDF resume |
+| `GET` | `/api/interviews/{interview_id}/resume-summary` | Retrieve the latest resume summary |
+| `POST` | `/api/interviews/{interview_id}/start` | Start a text or video interview |
+| `GET` | `/api/interviews/{interview_id}/question` | Get the current unanswered text question |
+| `POST` | `/api/interviews/{interview_id}/answer` | Submit and evaluate a text answer |
+| `POST` | `/api/interviews/{interview_id}/finish` | Finish an interview and create its text report |
+| `GET` | `/api/interviews/{interview_id}/report` | Retrieve a text interview report |
+| `GET` | `/api/interviews/{interview_id}/report/pdf` | Download a text interview report as PDF |
+| `DELETE` | `/api/interviews/{interview_id}` | Delete an interview session and its associated data |
 
-## Testing
+## Tests
 
 ```powershell
 pytest -q
 ```
 
-Tests mock provider-independent behavior and do not require live API credentials.
+Tests cover provider-independent behavior and mock provider calls; they do not verify live Groq or Beyond Presence credentials or external service availability.
 
-## Privacy
+## Modes and limitations
 
-Only configure Groq when you have reviewed the provider terms. Resume text and answers should only contain information you permit to be processed externally. Uploaded PDF bytes are read in memory and original files are not stored. Database session data can be deleted through the privacy dialog.
-
-## Video mode
-
-Video mode embeds a Beyond Presence Managed Agent in the interview page. Set `BEYOND_PRESENCE_API_KEY` and `BEYOND_PRESENCE_AGENT_ID` in `.env`; the Agent ID is distinct from the Avatar ID. The embedded agent handles the live conversation, and this mode does not create the app's text-mode score report. Your voice/video is processed by Beyond Presence. If the agent is not configured, the app explains the missing setting and text mode remains available.
+- **Text mode** generates its question plan from the resume summary and target role, then evaluates submitted answers. It requires a working Groq API key.
+- **Video mode** embeds a configured Beyond Presence Managed Agent. The video conversation is handled by that provider; this app does not create a text-mode score report for video interviews.
+- Resume text and text answers are sent to Groq when using AI features. Video/audio is processed by Beyond Presence when video mode is used.
+- This project has no user authentication or authorization. Use it for local practice or a controlled demonstration; do not expose it as a public service without adding appropriate access controls, rate limits, and production security measures.
+- Scores and feedback are AI-generated practice guidance, may contain errors, and are not scientifically validated measures of job performance.

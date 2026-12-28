@@ -1,0 +1,19 @@
+services:
+  - type: web
+    name: ai-interviewer
+    runtime: python
+    plan: free
+    buildCommand: pip install -r requirements.txt
+    startCommand: uvicorn app.main:app --host 0.0.0.0 --port $PORT
+    healthCheckPath: /api/health
+    envVars:
+      - key: PYTHON_VERSION
+        value: 3.12.8
+      - key: GROQ_API_KEY
+        sync: false
+      - key: GROQ_MODEL
+        value: openai/gpt-oss-20b
+      - key: MAX_RESUME_SIZE_MB
+        value: 5
+      - key: MAX_INTERVIEW_QUESTIONS
+        value: 8
