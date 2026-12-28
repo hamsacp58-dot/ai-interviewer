@@ -1,12 +1,16 @@
 # AI Interviewer
 
+🚀 **Live Demo:** [Open AI Interviewer](https://ai-interviewer-3e5l.onrender.com)
+
+💻 **GitHub Repository:** [hamsacp58-dot/ai-interviewer](https://github.com/hamsacp58-dot/ai-interviewer)
+
 AI Interviewer is a resume-aware mock interview app for practising interviews for a chosen role. It extracts text from a PDF resume, uses Groq to create a question plan and evaluate text answers, and produces a practice report.
 
 This is a practice tool, not a hiring or employability assessment.
 
 ## Live demo
 
-The public demo URL will be added here after deployment is complete and the deployed site has been tested. The deployment uses Render's free web service; it may take about a minute to wake after inactivity, and its temporary SQLite data can be lost when it sleeps, restarts, or redeploys.
+[Open the live AI Interviewer demo](https://ai-interviewer-3e5l.onrender.com). The deployment uses Render's free web service; it may take about a minute to wake after inactivity, and its temporary SQLite data can be lost when it sleeps, restarts, or redeploys.
 
 ## Deploy on Render
 
@@ -17,7 +21,7 @@ The root `render.yaml` defines the app as a free Python web service. To deploy:
 3. Review the Blueprint and choose the **Free** plan; do not upgrade to a paid service.
 4. Enter your Groq API key as the `GROQ_API_KEY` secret in Render. Never put it in this repository or share it in chat.
 5. Create the service and wait for the deployment to finish. Render assigns the real `onrender.com` address.
-6. Open that address and check `/api/health`. Add the actual URL to this section and the repository's GitHub Website field only after the deployment has been verified.
+6. Open that address and check `/api/health`. Update the README and the repository's GitHub Website field after the deployment has been verified.
 
 The public service has no user authentication and uses an ephemeral filesystem. Do not use it for sensitive resumes or production data. Free instances sleep after inactivity, and local SQLite data is discarded on sleep/restart/redeploy. Text interview features need a working Groq key; video mode additionally needs the Beyond Presence key and Managed Agent ID configured securely in Render.
 
