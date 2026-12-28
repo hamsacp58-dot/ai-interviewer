@@ -8,10 +8,15 @@ from app.core.config import settings
 client = TestClient(app)
 
 
-def test_health():
+def test_health_reports_video_configuration_without_secrets(monkeypatch):
+    monkeypatch.setattr(settings, "beyond_presence_agent_id", "")
     response = client.get("/api/health")
     assert response.status_code == 200
-    assert response.json()["status"] == "ok"
+    assert response.json() == {
+        "status": "ok",
+        "groq_configured": bool(settings.groq_api_key),
+        "video_configured": False,
+    }
 
 
 def test_create_candidate_validation():
@@ -149,3 +154,76 @@ def test_video_start_uses_managed_agent_without_text_question_plan(monkeypatch):
     assert finished.status_code == 200
     assert finished.json()["report"] is None
     client.delete(f"/api/interviews/{candidate['interview_id']}")
+
+
+def test_text_interview_starts_without_video_agent(monkeypatch):
+    from app.api.routes import interviews as interview_routes
+
+    monkeypatch.setattr(settings, "beyond_presence_agent_id", "")
+    monkeypatch.setattr(
+        interview_routes,
+        "create_question_plan",
+        lambda *args: [{"question_id": "q1", "question": "Describe a project you built."}],
+    )
+    candidate = client.post(
+        "/api/candidates",
+        json={"name": "Text Candidate", "target_role": "Developer"},
+    ).json()
+    with connect() as conn:
+        candidate_id = conn.execute(
+            "SELECT candidate_id FROM interviews WHERE id=?",
+            (candidate["interview_id"],),
+        ).fetchone()["candidate_id"]
+        conn.execute(
+            """INSERT INTO resumes
+               (id, candidate_id, original_filename, extracted_text, structured_summary,
+                processing_status, created_at)
+               VALUES (?, ?, ?, ?, ?, ?, ?)""",
+            (generate_id(), candidate_id, "resume.pdf", "", "{}", "processed", utc_now()),
+        )
+
+    try:
+        response = client.post(
+            f"/api/interviews/{candidate['interview_id']}/start",
+            json={"mode": "text", "question_count": 8, "difficulty": "beginner_to_intermediate"},
+        )
+
+        assert response.status_code == 200
+        assert response.json()["mode"] == "text"
+        assert response.json()["question"]["question_id"] == "q1"
+        assert response.json()["video_url"] is None
+    finally:
+        client.delete(f"/api/interviews/{candidate['interview_id']}")
+
+
+def test_video_start_returns_a_friendly_error_when_agent_is_missing(monkeypatch, caplog):
+    monkeypatch.setattr(settings, "beyond_presence_agent_id", "")
+    candidate = client.post(
+        "/api/candidates",
+        json={"name": "Video Candidate", "target_role": "Developer"},
+    ).json()
+    with connect() as conn:
+        candidate_id = conn.execute(
+            "SELECT candidate_id FROM interviews WHERE id=?",
+            (candidate["interview_id"],),
+        ).fetchone()["candidate_id"]
+        conn.execute(
+            """INSERT INTO resumes
+               (id, candidate_id, original_filename, extracted_text, structured_summary,
+                processing_status, created_at)
+               VALUES (?, ?, ?, ?, ?, ?, ?)""",
+            (generate_id(), candidate_id, "resume.pdf", "", "{}", "processed", utc_now()),
+        )
+
+    try:
+        with caplog.at_level("WARNING", logger="app.services.video_service"):
+            response = client.post(
+                f"/api/interviews/{candidate['interview_id']}/start",
+                json={"mode": "video", "question_count": 8, "difficulty": "beginner_to_intermediate"},
+            )
+
+        assert response.status_code == 409
+        assert "choose Text Interview" in response.json()["detail"]
+        assert "BEYOND_PRESENCE_AGENT_ID" in caplog.text
+    finally:
+        client.delete(f"/api/interviews/{candidate['interview_id']}")

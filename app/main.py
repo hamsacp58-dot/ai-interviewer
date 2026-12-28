@@ -11,6 +11,7 @@ from app.api.routes.reports import router as reports_router
 from app.api.routes.resumes import router as resumes_router
 from app.core.config import settings
 from app.database import connect, init_db
+from app.services.video_service import is_video_configured
 
 init_db()
 
@@ -36,7 +37,11 @@ app.include_router(reports_router)
 
 @app.get("/api/health")
 def health():
-    return {"status": "ok", "groq_configured": bool(settings.groq_api_key)}
+    return {
+        "status": "ok",
+        "groq_configured": bool(settings.groq_api_key),
+        "video_configured": is_video_configured(),
+    }
 
 
 @app.delete("/api/interviews/{interview_id}")

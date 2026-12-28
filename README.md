@@ -23,7 +23,7 @@ The root `render.yaml` defines the app as a free Python web service. To deploy:
 5. Create the service and wait for the deployment to finish. Render assigns the real `onrender.com` address.
 6. Open that address and check `/api/health`. Update the README and the repository's GitHub Website field after the deployment has been verified.
 
-The public service has no user authentication and uses an ephemeral filesystem. Do not use it for sensitive resumes or production data. Free instances sleep after inactivity, and local SQLite data is discarded on sleep/restart/redeploy. Text interview features need a working Groq key; video mode additionally needs the Beyond Presence key and Managed Agent ID configured securely in Render.
+The public service has no user authentication and uses an ephemeral filesystem. Do not use it for sensitive resumes or production data. Free instances sleep after inactivity, and local SQLite data is discarded on sleep/restart/redeploy. Text interview features need a working Groq key; video mode needs a Beyond Presence Managed Agent ID configured in Render.
 
 ## Features
 
@@ -66,7 +66,7 @@ requirements.txt    Python dependencies
 
 - Python 3.10 or later
 - A Groq API key for the text interview workflow
-- Beyond Presence API key and Managed Agent ID only if you configure video mode
+- A Beyond Presence Managed Agent ID only if you configure video mode
 
 ## Setup (Windows PowerShell)
 
@@ -79,15 +79,14 @@ pip install -r requirements.txt
 Copy-Item .env.example .env
 ```
 
-Edit `.env` and set your own provider credentials. Never commit `.env`; it is excluded by `.gitignore`.
+Edit `.env` and set your Groq API key. For video mode, set the Managed Agent ID copied from the Beyond Presence Studio embed link. The iframe integration does not use a Beyond Presence API key. Never commit `.env`; it is excluded by `.gitignore`.
 
 ```dotenv
 GROQ_API_KEY=replace_with_your_groq_api_key
 GROQ_MODEL=openai/gpt-oss-20b
 
-# Only needed for video mode:
-BEYOND_PRESENCE_API_KEY=replace_with_your_beyond_presence_api_key
-BEYOND_PRESENCE_AGENT_ID=replace_with_your_managed_agent_id
+# Only needed for video mode; copy the ID from the agent's Studio embed link:
+BEYOND_PRESENCE_AGENT_ID=
 
 # Optional settings (defaults shown):
 DATABASE_URL=sqlite:///./ai_interviewer.db
@@ -96,7 +95,7 @@ MAX_INTERVIEW_QUESTIONS=8
 CORS_ORIGINS=http://localhost:8000,http://127.0.0.1:8000
 ```
 
-Replace the example credential values with real credentials in your local `.env`. The values above are placeholders, not working keys. Keep API keys private and review each provider's data-handling terms before sending resume text, answers, voice, or video to it.
+Set `GROQ_API_KEY` to your own Groq key. Set `BEYOND_PRESENCE_AGENT_ID` only when enabling video mode. The agent ID is used to build the provider iframe URL; this app does not call the Beyond Presence REST API or require its API key. Keep API keys private and review each provider's data-handling terms before sending resume text, answers, voice, or video to it.
 
 ## Run
 
@@ -112,7 +111,7 @@ Open <http://127.0.0.1:8000>. FastAPI's interactive API documentation is availab
 
 | Method | Endpoint | Purpose |
 | --- | --- | --- |
-| `GET` | `/api/health` | Health and Groq-configuration status |
+| `GET` | `/api/health` | Health plus Groq and video-configuration status (booleans only) |
 | `POST` | `/api/candidates` | Create a candidate and interview session |
 | `POST` | `/api/interviews/{interview_id}/resume` | Upload and analyze a PDF resume |
 | `GET` | `/api/interviews/{interview_id}/resume-summary` | Retrieve the latest resume summary |
@@ -136,6 +135,7 @@ Tests cover provider-independent behavior and mock provider calls; they do not v
 
 - **Text mode** generates its question plan from the resume summary and target role, then evaluates submitted answers. It requires a working Groq API key.
 - **Video mode** embeds a configured Beyond Presence Managed Agent. The video conversation is handled by that provider; this app does not create a text-mode score report for video interviews.
+- If the video agent ID is missing, video start returns a user-friendly message; `/api/health` reports `video_configured: false`. This flag checks that an ID is set, not that the provider agent is reachable.
 - Resume text and text answers are sent to Groq when using AI features. Video/audio is processed by Beyond Presence when video mode is used.
 - This project has no user authentication or authorization. Use it for local practice or a controlled demonstration; do not expose it as a public service without adding appropriate access controls, rate limits, and production security measures.
 - Scores and feedback are AI-generated practice guidance, may contain errors, and are not scientifically validated measures of job performance.
