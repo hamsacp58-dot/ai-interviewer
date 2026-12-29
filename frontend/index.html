@@ -13,9 +13,15 @@
         <span>Interviewer</span>
       </button>
       <div class="topbar-actions">
-        <a class="live-demo-link" href="/" target="_blank" rel="noopener noreferrer">Live Demo</a>
-        <span class="practice-badge"><span></span> Practice mode</span>
-        <button class="icon-button" id="privacyButton" aria-label="Privacy notice">i</button>
+        <span class="practice-badge"><span></span> Practice session</span>
+        <button class="icon-button" id="privacyButton" aria-label="Privacy notice" title="Privacy notice">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"></circle><path d="M12 11v5m0-8h.01"></path></svg>
+        </button>
+        <div class="account-menu">
+          <span class="account-avatar" id="accountAvatar" aria-hidden="true">G</span>
+          <span class="account-name" id="accountName">Guest demo</span>
+          <button class="account-action hidden" id="logoutButton" type="button">Log out</button>
+        </div>
       </div>
     </header>
 
@@ -88,13 +94,13 @@
             </div>
             <div class="mode-grid">
               <button class="mode-card selected" id="textMode" data-mode="text">
-                <span class="mode-icon">Aa</span>
+                <span class="mode-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M5 19 10.5 5 16 19M7 14h7m3-4h5m-2.5-2.5v13"></path></svg></span>
                 <strong>Text interview</strong>
                 <p>Type your answers at your own pace.</p>
                 <span class="selected-label">Selected</span>
               </button>
               <button class="mode-card" id="videoMode" data-mode="video">
-                <span class="mode-icon">◉</span>
+                <span class="mode-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><rect x="3" y="6" width="13" height="12" rx="2"></rect><path d="m16 10 5-3v10l-5-3"></path></svg></span>
                 <strong>Video interview</strong>
                 <p>Talk with your configured Beyond Presence AI interviewer.</p>
                 <span class="selected-label">AI avatar</span>
@@ -110,19 +116,31 @@
 
       <section id="interviewView" class="view">
         <div class="interview-layout">
-          <aside class="interview-sidebar">
-            <div>
-              <span class="sidebar-label">INTERVIEW</span>
-              <h3 id="interviewRole">Target role</h3>
+          <div class="interview-context">
+            <div class="context-role">
+              <span class="context-label">YOUR INTERVIEW</span>
+              <h2 id="interviewRole">Target role</h2>
             </div>
-            <div class="progress-ring" id="progressRing"><span id="progressText">0%</span></div>
-            <button class="finish-button" id="finishButton">Finish interview</button>
-          </aside>
+            <div class="context-progress">
+              <div class="progress-ring" id="progressRing"><span id="progressText">0%</span></div>
+              <span>Progress</span>
+            </div>
+            <button class="finish-button" id="finishButton">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5h8M9 5V3h6v2m-9 0 1 16h10l1-16M10 10v7m4-7v7"></path></svg>
+              Finish interview
+            </button>
+          </div>
           <div class="video-interview-panel hidden" id="videoInterviewPanel">
             <div class="chat-header">
-              <div>
-                <span class="eyebrow">AI VIDEO INTERVIEW</span>
-                <h2>Live with your AI interviewer</h2>
+              <div class="interviewer-identity">
+                <span class="priya-avatar" aria-hidden="true">
+                  <svg viewBox="0 0 48 48"><defs><linearGradient id="priyaSkinVideo" x1="0" x2="1" y1="0" y2="1"><stop stop-color="#f8d8c0"/><stop offset="1" stop-color="#eab99b"/></linearGradient></defs><circle cx="24" cy="24" r="24" fill="#eaf1ff"/><path d="M9 43c1-8 7-12 15-12s14 4 15 12" fill="#6d83c7"/><path d="M13 21c0-10 5-15 12-15 8 0 12 6 11 16l-2 8H15z" fill="#382a2a"/><ellipse cx="24" cy="22" rx="9" ry="11" fill="url(#priyaSkinVideo)"/><path d="M15 20c1-9 4-12 10-12 5 0 9 4 10 9-4-1-7-4-9-7-2 4-6 7-11 8z" fill="#382a2a"/><circle cx="21" cy="22" r=".8" fill="#3c3030"/><circle cx="27" cy="22" r=".8" fill="#3c3030"/><path d="M22 27c1 1 3 1 4 0" fill="none" stroke="#b65d62" stroke-linecap="round"/></svg>
+                </span>
+                <div>
+                  <span class="eyebrow">YOUR AI INTERVIEWER</span>
+                  <h2>Priya <span class="online-dot"></span></h2>
+                  <small>Live video practice</small>
+                </div>
               </div>
             </div>
             <iframe
@@ -135,9 +153,15 @@
           </div>
           <div class="chat-panel" id="textInterviewPanel">
             <div class="chat-header">
-              <div>
-                <span class="eyebrow">AI INTERVIEWER</span>
-                <h2 id="questionNumber">Question 1</h2>
+              <div class="interviewer-identity">
+                <span class="priya-avatar" aria-hidden="true">
+                  <svg viewBox="0 0 48 48"><defs><linearGradient id="priyaSkinText" x1="0" x2="1" y1="0" y2="1"><stop stop-color="#f8d8c0"/><stop offset="1" stop-color="#eab99b"/></linearGradient></defs><circle cx="24" cy="24" r="24" fill="#eaf1ff"/><path d="M9 43c1-8 7-12 15-12s14 4 15 12" fill="#6d83c7"/><path d="M13 21c0-10 5-15 12-15 8 0 12 6 11 16l-2 8H15z" fill="#382a2a"/><ellipse cx="24" cy="22" rx="9" ry="11" fill="url(#priyaSkinText)"/><path d="M15 20c1-9 4-12 10-12 5 0 9 4 10 9-4-1-7-4-9-7-2 4-6 7-11 8z" fill="#382a2a"/><circle cx="21" cy="22" r=".8" fill="#3c3030"/><circle cx="27" cy="22" r=".8" fill="#3c3030"/><path d="M22 27c1 1 3 1 4 0" fill="none" stroke="#b65d62" stroke-linecap="round"/></svg>
+                </span>
+                <div>
+                  <span class="eyebrow">YOUR AI INTERVIEWER</span>
+                  <h2>Priya <span class="online-dot"></span></h2>
+                  <small id="questionNumber">Question 1</small>
+                </div>
               </div>
               <span id="categoryBadge" class="category-badge">Technical</span>
             </div>
@@ -181,7 +205,7 @@
         <div class="eyebrow">PRIVACY NOTICE</div>
         <h2 id="privacyTitle">How your information is used</h2>
         <p>Text interviews send resume text and answers to Groq for questions and feedback. Video interviews use Beyond Presence for the live voice/video conversation; video mode does not generate this app's score report.</p>
-        <p>This public demo has no account login. Session data is stored by the app and can be deleted here. Free hosting may clear it when the service sleeps, restarts, or redeploys. Do not upload sensitive personal information.</p>
+        <p>Try Demo does not require an account; signed-in dashboards are scoped to your account, while demo sessions are temporary. Session data is stored by the app and can be deleted here. Free hosting may clear it when the service sleeps, restarts, or redeploys. Do not upload sensitive personal information.</p>
         <button class="primary-button" id="deleteSession">Delete this session</button>
       </div>
     </div>

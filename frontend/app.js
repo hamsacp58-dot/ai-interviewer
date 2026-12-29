@@ -44,6 +44,60 @@ async function api(url, options = {}) {
   return data;
 }
 
+function showPriyaTyping() {
+  const messages = document.getElementById("chatMessages");
+  const indicator = document.createElement("div");
+  indicator.className = "message typing-message";
+  indicator.innerHTML = `
+    <span class="priya-avatar" aria-hidden="true">${document.querySelector(".interviewer-identity .priya-avatar").innerHTML}</span>
+    <div class="typing-bubble"><span>Priya is typing</span><i></i><i></i><i></i></div>
+  `;
+  messages.appendChild(indicator);
+  messages.scrollTop = messages.scrollHeight;
+  return performance.now();
+}
+
+async function finishTyping(startedAt) {
+  const remaining = Math.max(0, 1300 - (performance.now() - startedAt));
+  if (remaining) {
+    await new Promise((resolve) => window.setTimeout(resolve, remaining));
+  }
+  const indicator = document.querySelector(".typing-message");
+  if (indicator) indicator.remove();
+}
+
+function hideTyping() {
+  const indicator = document.querySelector(".typing-message");
+  if (indicator) indicator.remove();
+}
+
+async function loadAccountOptions() {
+  if (window.location.pathname === "/demo") {
+    document.getElementById("accountName").textContent = "Guest demo";
+    return;
+  }
+  try {
+    const user = await api("/api/auth/me");
+    const firstName = user.name.split(/\s+/)[0];
+    document.getElementById("accountName").textContent = firstName;
+    document.getElementById("accountAvatar").textContent = firstName.charAt(0).toUpperCase();
+    document.getElementById("logoutButton").classList.remove("hidden");
+  } catch (error) {
+    document.getElementById("accountName").textContent = "Guest demo";
+  }
+}
+
+loadAccountOptions();
+
+document.getElementById("logoutButton").addEventListener("click", async () => {
+  try {
+    await api("/api/auth/logout", { method: "POST" });
+    window.location.assign("/");
+  } catch (error) {
+    toast(error.message);
+  }
+});
+
 document.getElementById("startButton").addEventListener("click", () => {
   showView("setupView");
   showStep("detailsStep");
@@ -139,6 +193,7 @@ document.getElementById("startInterview").addEventListener("click", async () => 
   const button = document.getElementById("startInterview");
   button.disabled = true;
   button.textContent = "Creating interview...";
+  const typingStartedAt = state.mode === "text" ? showPriyaTyping() : null;
   try {
     const data = await api(`/api/interviews/${state.interviewId}/start`, {
       method: "POST",
@@ -153,16 +208,20 @@ document.getElementById("startInterview").addEventListener("click", async () => 
       document.getElementById("textInterviewPanel").classList.add("hidden");
       document.getElementById("videoInterviewPanel").classList.remove("hidden");
       document.getElementById("progressRing").classList.add("hidden");
+      document.querySelector(".context-progress").classList.add("hidden");
       document.getElementById("finishButton").textContent = "End video interview";
       document.getElementById("videoInterviewFrame").src = data.video_url;
     } else {
       document.getElementById("videoInterviewPanel").classList.add("hidden");
       document.getElementById("textInterviewPanel").classList.remove("hidden");
       document.getElementById("progressRing").classList.remove("hidden");
+      document.querySelector(".context-progress").classList.remove("hidden");
       document.getElementById("finishButton").textContent = "Finish interview";
+      await finishTyping(typingStartedAt);
       renderQuestion(data.question);
     }
   } catch (error) {
+    hideTyping();
     toast(error.message);
   } finally {
     button.disabled = false;
@@ -179,7 +238,7 @@ function renderQuestion(question) {
   const message = document.createElement("div");
   message.className = "message";
   message.innerHTML = `
-    <div class="message-avatar">AI</div>
+    <span class="priya-avatar" aria-hidden="true">${document.querySelector(".interviewer-identity .priya-avatar").innerHTML}</span>
     <div class="message-bubble">${escapeHtml(question.text)}</div>
   `;
   messages.appendChild(message);
@@ -192,7 +251,7 @@ function updateProgress() {
   const percent = state.total ? Math.round((state.answered / state.total) * 100) : 0;
   document.getElementById("progressText").textContent = `${percent}%`;
   document.getElementById("progressRing").style.background =
-    `conic-gradient(var(--green) ${percent}%, #edf1ed 0)`;
+    `conic-gradient(var(--green) ${percent}%, #e2e8f0 0)`;
 }
 
 document.getElementById("answerForm").addEventListener("submit", async (event) => {
@@ -204,6 +263,7 @@ document.getElementById("answerForm").addEventListener("submit", async (event) =
   const submit = document.getElementById("submitAnswer");
   submit.disabled = true;
   submit.textContent = "Submitting...";
+  let typingStartedAt;
   try {
     const messages = document.getElementById("chatMessages");
     const candidateMessage = document.createElement("div");
@@ -214,6 +274,7 @@ document.getElementById("answerForm").addEventListener("submit", async (event) =
     `;
     messages.appendChild(candidateMessage);
     input.value = "";
+    typingStartedAt = showPriyaTyping();
 
     const data = await api(`/api/interviews/${state.interviewId}/answer`, {
       method: "POST",
@@ -227,12 +288,15 @@ document.getElementById("answerForm").addEventListener("submit", async (event) =
     updateProgress();
     if (data.next_question) {
       state.currentQuestion = data.next_question;
+      await finishTyping(typingStartedAt);
       renderQuestion(data.next_question);
     } else {
+      await finishTyping(typingStartedAt);
       state.currentQuestion = null;
       await finishInterview(false);
     }
   } catch (error) {
+    hideTyping();
     toast(error.message);
   } finally {
     submit.disabled = false;

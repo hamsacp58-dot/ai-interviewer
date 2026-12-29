@@ -1,0 +1,36 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="referrer" content="no-referrer" />
+    <meta name="theme-color" content="#ffffff" />
+    <title>Verify email - AI Interviewer</title>
+    <link rel="stylesheet" href="/assets/auth.css" />
+  </head>
+  <body>
+    <main class="auth-shell">
+      <section class="auth-panel">
+        <a class="brand" href="/" aria-label="AI Interviewer home">
+          <span class="brand-mark" aria-hidden="true">AI</span>
+          <span>AI Interviewer</span>
+        </a>
+        <div class="auth-content">
+          <div class="eyebrow">ACCOUNT VERIFICATION</div>
+          <h1>Verify your email</h1>
+          <p id="verifyStatus" class="auth-lead" role="status" aria-live="polite">Checking your verification link...</p>
+          <a id="verifyLoginLink" class="auth-submit hidden" href="/login">Continue to log in</a>
+        </div>
+        <p class="auth-footer">Verification links are valid for 24 hours and can only be used once.</p>
+      </section>
+      <aside class="auth-preview" aria-label="Account verification">
+        <div class="preview-copy">
+          <div class="eyebrow">WELCOME TO AI INTERVIEWER</div>
+          <h2>One final step to get started.</h2>
+          <p>Confirm your email to protect your account and begin preparing.</p>
+        </div>
+      </aside>
+    </main>
+    <script src="/assets/auth.js"></script>
+  </body>
+</html>

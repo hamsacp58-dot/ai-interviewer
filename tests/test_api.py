@@ -1,11 +1,310 @@
+import sqlite3
+import re
+from uuid import uuid4
+
+import pytest
+from fastapi import HTTPException
 from fastapi.testclient import TestClient
+from pydantic import SecretStr
 
 from app.main import app
-from app.database import connect, json_value, utc_now
+from app.database import connect, init_db, json_value, utc_now
 from app.core.security import generate_id
 from app.core.config import settings
+from app.api.routes.auth import enforce_rate_limit
+from app.services import email_service
 
 client = TestClient(app)
+
+
+@pytest.fixture(autouse=True)
+def demo_session():
+    client.get("/demo")
+
+
+def test_landing_page_actions_open_their_pages():
+    landing = client.get("/")
+    assert landing.status_code == 200
+    assert 'href="/signup">Create Your Account</a>' in landing.text
+    assert 'href="/login">Log in</a>' in landing.text
+    assert 'href="/demo">Try Demo</a>' in landing.text
+
+    assert client.get("/signup").status_code == 200
+    assert client.get("/login").status_code == 200
+    assert client.get("/forgot-password").status_code == 200
+    assert client.get("/reset-password").status_code == 200
+    assert client.get("/verify-email").status_code == 200
+    assert client.get("/demo").status_code == 200
+
+
+def test_interview_api_requires_demo_or_account_access():
+    anonymous = TestClient(app, follow_redirects=False)
+    assert anonymous.get("/dashboard").status_code == 303
+    assert anonymous.post(
+        "/api/candidates",
+        json={"name": "Anonymous", "target_role": "Developer"},
+    ).status_code == 401
+
+    demo = TestClient(app)
+    assert demo.get("/demo").status_code == 200
+    created = demo.post(
+        "/api/candidates",
+        json={"name": "Demo Candidate", "target_role": "Developer"},
+    )
+    assert created.status_code == 200
+    interview_id = created.json()["interview_id"]
+    assert demo.get("/demo").status_code == 200
+    assert demo.get(f"/api/interviews/{interview_id}/question").status_code == 200
+
+    other_demo = TestClient(app)
+    other_demo.get("/demo")
+    protected_paths = [
+        ("GET", f"/api/interviews/{interview_id}/question", None),
+        ("GET", f"/api/interviews/{interview_id}/resume-summary", None),
+        ("POST", f"/api/interviews/{interview_id}/start", {"json": {"mode": "text"}}),
+        ("POST", f"/api/interviews/{interview_id}/answer", {"json": {"question_id": "Q1", "answer": "test"}}),
+        ("POST", f"/api/interviews/{interview_id}/finish", None),
+        ("GET", f"/api/interviews/{interview_id}/report", None),
+        ("GET", f"/api/interviews/{interview_id}/report/pdf", None),
+    ]
+    for method, path, options in protected_paths:
+        response = other_demo.request(method, path, **(options or {}))
+        assert response.status_code == 404
+    assert other_demo.post(
+        f"/api/interviews/{interview_id}/resume",
+        files={"file": ("resume.pdf", b"%PDF-1.4", "application/pdf")},
+    ).status_code == 404
+    assert other_demo.delete(f"/api/interviews/{interview_id}").status_code == 404
+    assert demo.delete(f"/api/interviews/{interview_id}").status_code == 200
+
+
+def test_signup_and_login_require_matching_credentials():
+    account = TestClient(app)
+    email = f"audit-{uuid4().hex}@example.test"
+    credentials = {"name": "Audit User", "email": email, "password": "Practice-Password-123"}
+    created = account.post("/api/auth/signup", json=credentials)
+    assert created.status_code == 200
+    assert "password" not in created.json()
+    assert account.get("/api/auth/me").status_code == 200
+    assert account.get("/demo", follow_redirects=False).status_code == 303
+
+    assert account.post("/api/auth/signup", json=credentials).status_code == 409
+    account.post("/api/auth/logout")
+    malformed = account.post(
+        "/api/auth/signup",
+        json={"name": "Bad Email", "email": "not-an-email", "password": "Practice-Password-123"},
+    )
+    assert malformed.status_code == 422
+
+    rejected = account.post(
+        "/api/auth/login",
+        json={"email": email, "password": "incorrect-password"},
+    )
+    assert rejected.status_code == 401
+    accepted = account.post(
+        "/api/auth/login",
+        json={"email": email.upper(), "password": credentials["password"]},
+    )
+    assert accepted.status_code == 200
+    identity = account.get("/api/auth/me").json()
+    assert identity["email"] == email
+    token = account.cookies.get("ai_session")
+    with connect() as conn:
+        stored_token = conn.execute(
+            "SELECT token FROM auth_sessions WHERE user_id = ?",
+            (identity["id"],),
+        ).fetchone()["token"]
+    assert stored_token != token
+
+
+def test_auth_cookies_use_secure_flag_when_enabled(monkeypatch):
+    monkeypatch.setattr(settings, "auth_cookie_secure", True)
+    account = TestClient(app)
+    response = account.post(
+        "/api/auth/signup",
+        json={
+            "name": "Secure Cookie",
+            "email": f"secure-{uuid4().hex}@example.test",
+            "password": "Practice-Password-123",
+        },
+    )
+    assert response.status_code == 200
+    cookie_header = response.headers["set-cookie"].lower()
+    assert "httponly" in cookie_header
+    assert "samesite=lax" in cookie_header
+    assert "secure" in cookie_header
+
+
+def test_email_verification_and_single_use_password_reset(monkeypatch):
+    sent_messages = []
+    monkeypatch.setattr(settings, "auth_email_verification_required", True)
+    monkeypatch.setattr(settings, "smtp_host", "smtp.gmail.com")
+    monkeypatch.setattr(settings, "smtp_sender", "interviewer@example.test")
+    monkeypatch.setattr(
+        "app.api.routes.auth.send_email",
+        lambda recipient, subject, body: sent_messages.append((recipient, subject, body)),
+    )
+    account = TestClient(app)
+    email = f"verified-{uuid4().hex}@example.test"
+    password = "Practice-Password-123"
+
+    created = account.post(
+        "/api/auth/signup",
+        json={"name": "Verified User", "email": email, "password": password},
+    )
+    assert created.status_code == 200
+    assert created.json()["status"] == "verification_required"
+    assert account.get("/api/auth/me").status_code == 401
+    assert account.post("/api/auth/login", json={"email": email, "password": password}).status_code == 401
+    original_verify_token = re.search(r"token=([A-Za-z0-9_-]+)", sent_messages[-1][2]).group(1)
+    assert account.post("/api/auth/verification/resend", json={"email": email}).status_code == 200
+    verify_token = re.search(r"token=([A-Za-z0-9_-]+)", sent_messages[-1][2]).group(1)
+    assert account.post("/api/auth/verify", json={"token": original_verify_token}).status_code == 400
+
+    verified = account.post("/api/auth/verify", json={"token": verify_token})
+    assert verified.status_code == 200
+    assert account.post("/api/auth/verify", json={"token": verify_token}).status_code == 400
+    assert account.post("/api/auth/login", json={"email": email, "password": password}).status_code == 200
+
+    requested = account.post("/api/auth/password-reset", json={"email": email})
+    assert requested.status_code == 200
+    reset_token = re.search(r"token=([A-Za-z0-9_-]+)", sent_messages[-1][2]).group(1)
+    changed = account.post(
+        "/api/auth/password-reset/confirm",
+        json={"token": reset_token, "password": "New-Practice-Password-456"},
+    )
+    assert changed.status_code == 200
+    assert account.get("/api/auth/me").status_code == 401
+    assert account.post(
+        "/api/auth/password-reset/confirm",
+        json={"token": reset_token, "password": "Another-Password-789"},
+    ).status_code == 400
+    assert account.post("/api/auth/login", json={"email": email, "password": password}).status_code == 401
+    assert account.post(
+        "/api/auth/login",
+        json={"email": email, "password": "New-Practice-Password-456"},
+    ).status_code == 200
+    missing_account_reset = account.post(
+        "/api/auth/password-reset",
+        json={"email": f"missing-{uuid4().hex}@example.test"},
+    )
+    assert missing_account_reset.status_code == 200
+
+
+def test_signup_requires_mail_configuration_when_verification_is_enabled(monkeypatch):
+    monkeypatch.setattr(settings, "auth_email_verification_required", True)
+    monkeypatch.setattr(settings, "smtp_host", "")
+    monkeypatch.setattr(settings, "smtp_sender", "")
+    email = f"no-mail-{uuid4().hex}@example.test"
+
+    response = TestClient(app).post(
+        "/api/auth/signup",
+        json={"name": "No Mail", "email": email, "password": "Practice-Password-123"},
+    )
+    assert response.status_code == 503
+    with connect() as conn:
+        assert conn.execute("SELECT id FROM users WHERE email = ?", (email,)).fetchone() is None
+
+
+def test_rate_limit_returns_retry_after():
+    subject = f"limit-{uuid4().hex}"
+    enforce_rate_limit("test-limit", subject, 1, 900)
+    with pytest.raises(HTTPException) as error:
+        enforce_rate_limit("test-limit", subject, 1, 900)
+    assert error.value.status_code == 429
+    assert int(error.value.headers["Retry-After"]) > 0
+
+
+def test_smtp_sender_uses_tls_and_environment_credentials(monkeypatch):
+    calls = []
+
+    class FakeSMTP:
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *_):
+            return False
+
+        def starttls(self, context):
+            calls.append(("starttls", context))
+
+        def login(self, username, password):
+            calls.append(("login", username, password))
+
+        def send_message(self, message):
+            calls.append(("send", message["To"], message["Subject"]))
+
+    monkeypatch.setattr(email_service.settings, "smtp_host", "smtp.gmail.com")
+    monkeypatch.setattr(email_service.settings, "smtp_port", 587)
+    monkeypatch.setattr(email_service.settings, "smtp_username", "sender@example.test")
+    monkeypatch.setattr(email_service.settings, "smtp_password", SecretStr("app-password"))
+    monkeypatch.setattr(email_service.settings, "smtp_sender", "sender@example.test")
+    monkeypatch.setattr(email_service.settings, "smtp_use_tls", True)
+    monkeypatch.setattr(email_service.smtplib, "SMTP", lambda *args, **kwargs: FakeSMTP())
+
+    email_service.send_email("person@example.test", "Test message", "Body")
+    assert [call[0] for call in calls] == ["starttls", "login", "send"]
+    assert calls[-1] == ("send", "person@example.test", "Test message")
+
+
+def test_interview_access_is_scoped_to_account():
+    owner = TestClient(app)
+    other = TestClient(app)
+    owner_email = f"owner-{uuid4().hex}@example.test"
+    other_email = f"other-{uuid4().hex}@example.test"
+    for session, email in ((owner, owner_email), (other, other_email)):
+        response = session.post(
+            "/api/auth/signup",
+            json={"name": "Account User", "email": email, "password": "Practice-Password-123"},
+        )
+        assert response.status_code == 200
+
+    created = owner.post(
+        "/api/candidates",
+        json={"name": "Private Candidate", "target_role": "Developer"},
+    )
+    interview_id = created.json()["interview_id"]
+    assert created.status_code == 200
+    assert other.get(f"/api/interviews/{interview_id}/question").status_code == 404
+    assert other.delete(f"/api/interviews/{interview_id}").status_code == 404
+    assert owner.delete(f"/api/interviews/{interview_id}").status_code == 200
+
+
+def test_database_migration_adds_interview_owner_without_dropping_data(tmp_path, monkeypatch):
+    database_file = tmp_path / "legacy.sqlite"
+    with sqlite3.connect(database_file) as conn:
+        conn.execute(
+            """CREATE TABLE candidates (
+               id TEXT PRIMARY KEY, name TEXT NOT NULL, target_role TEXT NOT NULL, created_at TEXT NOT NULL
+            )"""
+        )
+        conn.execute(
+            "INSERT INTO candidates (id, name, target_role, created_at) VALUES (?, ?, ?, ?)",
+            ("legacy-candidate", "Legacy", "Developer", "2026-01-01T00:00:00Z"),
+        )
+        conn.execute(
+            """CREATE TABLE users (
+               id TEXT PRIMARY KEY, name TEXT NOT NULL, email TEXT NOT NULL UNIQUE,
+               password_hash TEXT NOT NULL, created_at TEXT NOT NULL
+            )"""
+        )
+        conn.execute(
+            "INSERT INTO users (id, name, email, password_hash, created_at) VALUES (?, ?, ?, ?, ?)",
+            ("legacy-user", "Legacy User", "legacy@example.test", "existing-hash", "2026-01-01T00:00:00Z"),
+        )
+
+    monkeypatch.setattr(settings, "database_url", f"sqlite:///{database_file.as_posix()}")
+    init_db()
+
+    with connect() as conn:
+        columns = {row["name"] for row in conn.execute("PRAGMA table_info(candidates)")}
+        candidate = conn.execute("SELECT * FROM candidates WHERE id = ?", ("legacy-candidate",)).fetchone()
+        user = conn.execute("SELECT * FROM users WHERE id = ?", ("legacy-user",)).fetchone()
+        user_columns = {row["name"] for row in conn.execute("PRAGMA table_info(users)")}
+    assert "owner_id" in columns
+    assert candidate["name"] == "Legacy"
+    assert "email_verified_at" in user_columns
+    assert user["email_verified_at"] == "2026-01-01T00:00:00Z"
 
 
 def test_health_reports_video_configuration_without_secrets(monkeypatch):
@@ -194,6 +493,78 @@ def test_text_interview_starts_without_video_agent(monkeypatch):
         assert response.json()["video_url"] is None
     finally:
         client.delete(f"/api/interviews/{candidate['interview_id']}")
+
+
+def test_text_interview_complete_flow_with_mocked_ai(monkeypatch):
+    from app.api.routes import interviews as interview_routes
+
+    candidate = client.post(
+        "/api/candidates",
+        json={"name": "Flow Candidate", "target_role": "Python Developer"},
+    ).json()
+    interview_id = candidate["interview_id"]
+    with connect() as conn:
+        candidate_id = conn.execute(
+            "SELECT candidate_id FROM interviews WHERE id = ?",
+            (interview_id,),
+        ).fetchone()["candidate_id"]
+        conn.execute(
+            """INSERT INTO resumes
+               (id, candidate_id, original_filename, extracted_text, structured_summary,
+                processing_status, created_at)
+               VALUES (?, ?, ?, ?, ?, ?, ?)""",
+            (generate_id(), candidate_id, "resume.pdf", "Python developer", "{}", "completed", utc_now()),
+        )
+
+    monkeypatch.setattr(
+        interview_routes,
+        "create_question_plan",
+        lambda *args: [{"question_id": "Q1", "text": "Describe a Python project.", "category": "technical"}],
+    )
+    monkeypatch.setattr(
+        interview_routes.GroqService,
+        "evaluate_answer",
+        lambda *args: {
+            "score": 4,
+            "category_scores": {
+                "technical_correctness": 4,
+                "role_relevance": 4,
+                "problem_solving": 4,
+                "communication": 4,
+                "examples": 4,
+            },
+            "strengths": ["Clear project explanation"],
+            "improvements": ["Add measurable outcomes"],
+            "feedback": "Good structured response.",
+        },
+    )
+
+    try:
+        started = client.post(
+            f"/api/interviews/{interview_id}/start",
+            json={"mode": "text", "question_count": 1, "difficulty": "beginner_to_intermediate"},
+        )
+        assert started.status_code == 200
+        assert started.json()["question"]["text"] == "Describe a Python project."
+
+        answered = client.post(
+            f"/api/interviews/{interview_id}/answer",
+            json={"question_id": "Q1", "answer": "I built a small Python API."},
+        )
+        assert answered.status_code == 200
+        assert answered.json()["next_question"] is None
+
+        finished = client.post(f"/api/interviews/{interview_id}/finish")
+        assert finished.status_code == 200
+        report = finished.json()["report"]
+        assert report["answered_count"] == 1
+        assert report["overall_score"] == 80
+        assert client.get(f"/api/interviews/{interview_id}/report").status_code == 200
+        pdf = client.get(f"/api/interviews/{interview_id}/report/pdf")
+        assert pdf.status_code == 200
+        assert pdf.content.startswith(b"%PDF-")
+    finally:
+        client.delete(f"/api/interviews/{interview_id}")
 
 
 def test_video_start_returns_a_friendly_error_when_agent_is_missing(monkeypatch, caplog):

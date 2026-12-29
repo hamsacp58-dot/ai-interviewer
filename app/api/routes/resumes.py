@@ -1,7 +1,8 @@
-from fastapi import APIRouter, File, HTTPException, UploadFile
+from fastapi import APIRouter, File, HTTPException, Request, UploadFile
 
 from app.core.config import settings
 from app.core.security import generate_id
+from app.api.routes.auth import enforce_rate_limit, require_interview_owner
 from app.database import connect, json_rows, json_value, utc_now
 from app.services.pdf_service import PDFValidationError, extract_pdf_text, validate_pdf_bytes
 from app.services.groq_service import GroqServiceError
@@ -11,7 +12,9 @@ router = APIRouter(prefix="/api/interviews", tags=["resumes"])
 
 
 @router.post("/{interview_id}/resume")
-async def upload_resume(interview_id: str, file: UploadFile = File(...)):
+async def upload_resume(interview_id: str, request: Request, file: UploadFile = File(...)):
+    owner_id = require_interview_owner(interview_id, request)
+    enforce_rate_limit("resume-upload", owner_id, 5, 3600)
     with connect() as conn:
         row = conn.execute("SELECT id FROM interviews WHERE id = ?", (interview_id,)).fetchone()
     if not row:
@@ -54,7 +57,8 @@ async def upload_resume(interview_id: str, file: UploadFile = File(...)):
 
 
 @router.get("/{interview_id}/resume-summary")
-def resume_summary(interview_id: str):
+def resume_summary(interview_id: str, request: Request):
+    require_interview_owner(interview_id, request)
     with connect() as conn:
         row = conn.execute(
             """SELECT r.structured_summary, r.processing_status

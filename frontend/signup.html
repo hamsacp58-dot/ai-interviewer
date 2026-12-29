@@ -1,0 +1,64 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="theme-color" content="#ffffff" />
+    <title>Create account - AI Interviewer</title>
+    <link rel="stylesheet" href="/assets/auth.css" />
+  </head>
+  <body>
+    <main class="auth-shell">
+      <section class="auth-panel">
+        <a class="brand" href="/" aria-label="AI Interviewer home">
+          <span class="brand-mark" aria-hidden="true">AI</span>
+          <span>AI Interviewer</span>
+        </a>
+        <div class="auth-content">
+          <div class="eyebrow">CREATE YOUR ACCOUNT</div>
+          <h1>Start preparing with confidence</h1>
+          <p class="auth-lead">Create your account to open the interview dashboard.</p>
+          <form id="signupForm" novalidate>
+            <label for="name">Full name</label>
+            <input id="name" name="name" type="text" autocomplete="name" placeholder="Your name" minlength="2" required />
+            <label for="email">Email address</label>
+            <input id="email" name="email" type="email" autocomplete="email" placeholder="you@example.com" required />
+            <label for="password">Password</label>
+            <div class="password-field">
+              <input id="password" name="password" type="password" autocomplete="new-password" placeholder="At least 8 characters" minlength="8" maxlength="128" required />
+              <button type="button" class="password-toggle" data-target="password" aria-label="Show password">Show</button>
+            </div>
+            <div id="formError" class="form-error" role="alert"></div>
+            <div id="formMessage" class="form-message hidden" role="status" aria-live="polite"></div>
+            <button class="auth-submit" id="signupButton" type="submit">Create account</button>
+          </form>
+          <form id="resendVerificationForm" class="hidden" novalidate>
+            <label for="resendEmail">Resend verification email</label>
+            <input id="resendEmail" name="email" type="email" autocomplete="email" placeholder="you@example.com" required />
+            <button class="secondary-submit" type="submit">Send a new link</button>
+          </form>
+          <div class="auth-divider"><span>or</span></div>
+          <a class="demo-button" href="/demo">Try Demo <span aria-hidden="true">→</span></a>
+          <p class="auth-switch">Already have an account? <a href="/login">Log in</a></p>
+        </div>
+        <p class="auth-footer">Use a practice password and avoid uploading sensitive personal information.</p>
+      </section>
+      <aside class="auth-preview" aria-label="AI Interviewer product preview">
+        <div class="preview-copy">
+          <div class="eyebrow">PERSONALISED PRACTICE</div>
+          <h2>Build a sharper interview strategy.</h2>
+          <p>Your role, resume, answers, and feedback come together in one workspace.</p>
+        </div>
+        <div class="preview-card">
+          <div class="preview-head"><span>RESUME-READY SESSION</span><b>Text or video</b></div>
+          <div class="preview-list">
+            <span><i>01</i> Add candidate details</span>
+            <span><i>02</i> Upload a PDF resume</span>
+            <span><i>03</i> Choose an interview mode</span>
+          </div>
+        </div>
+      </aside>
+    </main>
+    <script src="/assets/auth.js"></script>
+  </body>
+</html>

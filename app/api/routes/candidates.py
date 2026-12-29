@@ -1,7 +1,8 @@
-from fastapi import APIRouter
+from fastapi import APIRouter, Request
 
 from app.core.config import settings
 from app.core.security import generate_id
+from app.api.routes.auth import enforce_rate_limit, get_access_owner
 from app.database import connect, utc_now
 from app.schemas.candidate import CandidateCreate
 
@@ -9,15 +10,17 @@ router = APIRouter(prefix="/api/candidates", tags=["candidates"])
 
 
 @router.post("")
-def create_candidate(payload: CandidateCreate):
+def create_candidate(payload: CandidateCreate, request: Request):
+    owner_id = get_access_owner(request)
+    enforce_rate_limit("candidate-create", owner_id, 10, 3600)
     candidate_id = generate_id()
     interview_id = generate_id()
     now = utc_now()
 
     with connect() as conn:
         conn.execute(
-            "INSERT INTO candidates (id, name, target_role, created_at) VALUES (?, ?, ?, ?)",
-            (candidate_id, payload.name, payload.target_role, now),
+            "INSERT INTO candidates (id, name, target_role, owner_id, created_at) VALUES (?, ?, ?, ?, ?)",
+            (candidate_id, payload.name, payload.target_role, owner_id, now),
         )
         conn.execute(
             """INSERT INTO interviews

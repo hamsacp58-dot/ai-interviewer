@@ -1,5 +1,6 @@
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, HTTPException, Request
 
+from app.api.routes.auth import enforce_rate_limit, require_interview_owner
 from app.database import connect, json_rows, json_value, utc_now
 from app.core.security import generate_id
 from app.schemas.interview import AnswerSubmit, InterviewStart
@@ -12,7 +13,9 @@ router = APIRouter(prefix="/api/interviews", tags=["interviews"])
 
 
 @router.post("/{interview_id}/start")
-def start_interview(interview_id: str, payload: InterviewStart):
+def start_interview(interview_id: str, payload: InterviewStart, request: Request):
+    owner_id = require_interview_owner(interview_id, request)
+    enforce_rate_limit("interview-start", owner_id, 10, 3600)
     with connect() as conn:
         interview = conn.execute(
             """SELECT i.*, c.name, c.target_role
@@ -71,7 +74,8 @@ def start_interview(interview_id: str, payload: InterviewStart):
 
 
 @router.get("/{interview_id}/question")
-def current_question(interview_id: str):
+def current_question(interview_id: str, request: Request):
+    require_interview_owner(interview_id, request)
     with connect() as conn:
         interview = conn.execute("SELECT * FROM interviews WHERE id = ?", (interview_id,)).fetchone()
     if not interview:
@@ -96,7 +100,9 @@ def current_question(interview_id: str):
 
 
 @router.post("/{interview_id}/answer")
-def submit_answer(interview_id: str, payload: AnswerSubmit):
+def submit_answer(interview_id: str, payload: AnswerSubmit, request: Request):
+    owner_id = require_interview_owner(interview_id, request)
+    enforce_rate_limit("answer-submit", owner_id, 50, 3600)
     with connect() as conn:
         interview = conn.execute(
             """SELECT i.*, c.target_role
@@ -183,7 +189,8 @@ def submit_answer(interview_id: str, payload: AnswerSubmit):
 
 
 @router.post("/{interview_id}/finish")
-def finish_interview(interview_id: str, ended_early: bool = False):
+def finish_interview(interview_id: str, request: Request, ended_early: bool = False):
+    require_interview_owner(interview_id, request)
     with connect() as conn:
         interview = conn.execute(
             """SELECT i.*, c.name, c.target_role

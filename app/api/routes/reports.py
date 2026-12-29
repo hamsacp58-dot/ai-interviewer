@@ -1,8 +1,9 @@
 import io
 from xml.sax.saxutils import escape
 
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import StreamingResponse
+from app.api.routes.auth import require_interview_owner
 from reportlab.lib.pagesizes import A4
 from reportlab.lib.styles import getSampleStyleSheet
 from reportlab.platypus import Paragraph, SimpleDocTemplate, Spacer
@@ -13,7 +14,8 @@ router = APIRouter(prefix="/api/interviews", tags=["reports"])
 
 
 @router.get("/{interview_id}/report")
-def get_report(interview_id: str):
+def get_report(interview_id: str, request: Request):
+    require_interview_owner(interview_id, request)
     with connect() as conn:
         row = conn.execute(
             "SELECT report_json FROM reports WHERE interview_id=? ORDER BY created_at DESC LIMIT 1",
@@ -25,7 +27,8 @@ def get_report(interview_id: str):
 
 
 @router.get("/{interview_id}/report/pdf")
-def download_pdf(interview_id: str):
+def download_pdf(interview_id: str, request: Request):
+    require_interview_owner(interview_id, request)
     with connect() as conn:
         row = conn.execute(
             "SELECT report_json FROM reports WHERE interview_id=? ORDER BY created_at DESC LIMIT 1",

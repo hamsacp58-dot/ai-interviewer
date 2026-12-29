@@ -20,10 +20,11 @@ The root `render.yaml` defines the app as a free Python web service. To deploy:
 2. Connect `hamsacp58-dot/ai-interviewer` and select the `main` branch.
 3. Review the Blueprint and choose the **Free** plan; do not upgrade to a paid service.
 4. Enter your Groq API key as the `GROQ_API_KEY` secret in Render. Never put it in this repository or share it in chat.
-5. Create the service and wait for the deployment to finish. Render assigns the real `onrender.com` address.
-6. Open that address and check `/api/health`. Update the README and the repository's GitHub Website field after the deployment has been verified.
+5. Set `SMTP_USERNAME` to the Gmail account, `SMTP_PASSWORD` to its app password, and `SMTP_SENDER` to the sender address. Keep these values in Render's environment settings only.
+6. Create the service and wait for the deployment to finish. Render assigns the real `onrender.com` address.
+7. Open that address and check `/api/health`. Update the README and the repository's GitHub Website field after the deployment has been verified.
 
-The public service has no user authentication and uses an ephemeral filesystem. Do not use it for sensitive resumes or production data. Free instances sleep after inactivity, and local SQLite data is discarded on sleep/restart/redeploy. Text interview features need a working Groq key; video mode needs a Beyond Presence Managed Agent ID configured in Render.
+The public service supports account login, but its Try Demo flow is intentionally public. It uses an ephemeral filesystem, so accounts, sessions, and interview data can be lost when the service sleeps, restarts, or redeploys. Do not upload sensitive resumes or use this as a production service. Text interview features need a working Groq key; video mode needs a Beyond Presence Managed Agent ID configured in Render.
 
 ## Features
 
@@ -35,6 +36,10 @@ The public service has no user authentication and uses an ephemeral filesystem. 
 - Downloadable PDF report
 - Session deletion from the privacy dialog
 - Optional Beyond Presence video-agent embed
+- Email/password accounts with secure password hashing and session cookies
+- Optional email verification and single-use, time-limited password-reset links over configurable SMTP
+- Fixed-window request limits on sign-in, signup, resume uploads, and AI-backed interview actions
+- Account-owned interview sessions plus an isolated, temporary public demo session
 
 ## Technology
 
@@ -93,9 +98,21 @@ DATABASE_URL=sqlite:///./ai_interviewer.db
 MAX_RESUME_SIZE_MB=5
 MAX_INTERVIEW_QUESTIONS=8
 CORS_ORIGINS=http://localhost:8000,http://127.0.0.1:8000
+AUTH_COOKIE_SECURE=false
+AUTH_EMAIL_VERIFICATION_REQUIRED=false
+PUBLIC_BASE_URL=http://127.0.0.1:8000
+SMTP_HOST=smtp.gmail.com
+SMTP_PORT=587
+SMTP_USERNAME=
+SMTP_PASSWORD=
+SMTP_SENDER=
+SMTP_USE_TLS=true
+SMTP_TIMEOUT_SECONDS=10
 ```
 
 Set `GROQ_API_KEY` to your own Groq key. Set `BEYOND_PRESENCE_AGENT_ID` only when enabling video mode. The agent ID is used to build the provider iframe URL; this app does not call the Beyond Presence REST API or require its API key. Keep API keys private and review each provider's data-handling terms before sending resume text, answers, voice, or video to it.
+
+For email verification, set `AUTH_EMAIL_VERIFICATION_REQUIRED=true` and configure the SMTP host, port, sender, and credentials. Gmail users should use a Gmail app password for `SMTP_PASSWORD`, not their normal account password. Keep SMTP credentials only in environment variables or your deployment's secret settings. `PUBLIC_BASE_URL` must be the canonical HTTPS origin in production so emailed links point to the correct site. Local development defaults to verification disabled.
 
 ## Run
 
@@ -105,7 +122,9 @@ With the virtual environment activated:
 uvicorn app.main:app --reload
 ```
 
-Open <http://127.0.0.1:8000>. FastAPI's interactive API documentation is available at <http://127.0.0.1:8000/docs>.
+Open <http://127.0.0.1:8000>. Create an account at `/signup` to use the account dashboard, or choose **Try Demo** to open a temporary guest session. FastAPI's interactive API documentation is available at <http://127.0.0.1:8000/docs>.
+
+Set `AUTH_COOKIE_SECURE=true` when serving the application over HTTPS. Render configures this automatically. Keep it `false` only for local HTTP development.
 
 ## API
 
@@ -122,6 +141,14 @@ Open <http://127.0.0.1:8000>. FastAPI's interactive API documentation is availab
 | `GET` | `/api/interviews/{interview_id}/report` | Retrieve a text interview report |
 | `GET` | `/api/interviews/{interview_id}/report/pdf` | Download a text interview report as PDF |
 | `DELETE` | `/api/interviews/{interview_id}` | Delete an interview session and its associated data |
+| `POST` | `/api/auth/signup` | Create an account and sign in |
+| `POST` | `/api/auth/login` | Sign in with an email and password |
+| `POST` | `/api/auth/verify` | Verify an email using a single-use token |
+| `POST` | `/api/auth/verification/resend` | Resend an email verification link |
+| `POST` | `/api/auth/password-reset` | Request a password-reset link |
+| `POST` | `/api/auth/password-reset/confirm` | Set a new password with a single-use token |
+| `GET` | `/api/auth/me` | Return the current signed-in account |
+| `POST` | `/api/auth/logout` | Revoke the current account session |
 
 ## Tests
 
@@ -137,5 +164,9 @@ Tests cover provider-independent behavior and mock provider calls; they do not v
 - **Video mode** embeds a configured Beyond Presence Managed Agent. The video conversation is handled by that provider; this app does not create a text-mode score report for video interviews.
 - If the video agent ID is missing, video start returns a user-friendly message; `/api/health` reports `video_configured: false`. This flag checks that an ID is set, not that the provider agent is reachable.
 - Resume text and text answers are sent to Groq when using AI features. Video/audio is processed by Beyond Presence when video mode is used.
-- This project has no user authentication or authorization. Use it for local practice or a controlled demonstration; do not expose it as a public service without adding appropriate access controls, rate limits, and production security measures.
+- Interview APIs require either a valid account session or a temporary demo session. Interview records are scoped to their creating account or demo session. The public demo is shared only within the browser session that opened it; it does not provide account-backed data retention.
+- Email verification is enabled in the Render blueprint but requires SMTP credentials to be added to the service before account creation can send mail. The user can test account flows locally with verification disabled; tests use a mocked SMTP transport.
+- SQLite is used for both account and interview data. Data may be lost when the free Render service sleeps, restarts, or redeploys; durable storage requires a managed database or persistent disk.
+- Fixed-window request limits: signup 5/email/hour, login 10/email/15 minutes, verification resend and reset requests 3/email/15 minutes, candidate creation 10/account-or-demo/hour, resume uploads 5/account-or-demo/hour, interview starts 10/account-or-demo/hour, and answer evaluations 50/account-or-demo/hour. These basic application limits are not a replacement for edge-level abuse monitoring.
+- Account deletion is not currently exposed as a user-facing account setting.
 - Scores and feedback are AI-generated practice guidance, may contain errors, and are not scientifically validated measures of job performance.
