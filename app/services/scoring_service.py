@@ -44,6 +44,16 @@ def validate_evaluation(evaluation: dict[str, Any], question_id: str) -> dict[st
         "improvements": [str(item) for item in evaluation.get("improvements", []) if str(item).strip()]
         if isinstance(evaluation.get("improvements"), list)
         else [],
+        "missing_skills": [str(item) for item in evaluation.get("missing_skills", []) if str(item).strip()]
+        if isinstance(evaluation.get("missing_skills"), list)
+        else [],
+        "project_recommendations": [
+            str(item)
+            for item in evaluation.get("project_recommendations", [])
+            if str(item).strip()
+        ]
+        if isinstance(evaluation.get("project_recommendations"), list)
+        else [],
         "feedback": str(evaluation.get("feedback") or "").strip(),
     }
 
@@ -86,11 +96,15 @@ def calculate_report(
 
     strengths = []
     improvements = []
+    missing_skills = []
+    project_recommendations = []
     question_feedback = []
     answer_map = {item["question_id"]: item["answer"] for item in answers}
     for evaluation in evaluations:
         strengths.extend(evaluation["strengths"])
         improvements.extend(evaluation["improvements"])
+        missing_skills.extend(evaluation.get("missing_skills", []))
+        project_recommendations.extend(evaluation.get("project_recommendations", []))
         question = next(
             (item for item in questions if item["question_id"] == evaluation["question_id"]),
             {"text": "Question", "category": "General"},
@@ -134,6 +148,8 @@ def calculate_report(
         "strengths": unique(strengths)[:8],
         "areas_to_improve": unique(improvements)[:8],
         "improvement_suggestions": unique(improvements)[:8],
+        "missing_skills": unique(missing_skills)[:8],
+        "project_recommendations": unique(project_recommendations)[:8],
         "question_feedback": question_feedback,
         "score_disclaimer": "This score is AI-generated practice feedback, not a scientifically validated measure of employability.",
         "feedback_disclaimer": "AI-generated feedback may contain errors. Verify technical details and use the report as a learning aid.",

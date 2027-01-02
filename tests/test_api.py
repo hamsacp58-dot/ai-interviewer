@@ -20,8 +20,19 @@ client = TestClient(app)
 
 
 @pytest.fixture(autouse=True)
-def demo_session():
-    client.get("/demo")
+def signed_in_account(monkeypatch):
+    monkeypatch.setattr(settings, "auth_email_verification_required", False)
+    response = client.post(
+        "/api/auth/signup",
+        json={
+            "name": "API Test User",
+            "email": f"api-test-{uuid4().hex}@example.test",
+            "password": "Practice-Password-123",
+        },
+    )
+    assert response.status_code == 200
+    yield
+    client.cookies.clear()
 
 
 def test_landing_page_actions_open_their_pages():
@@ -29,37 +40,50 @@ def test_landing_page_actions_open_their_pages():
     assert landing.status_code == 200
     assert 'href="/signup">Create Your Account</a>' in landing.text
     assert 'href="/login">Log in</a>' in landing.text
-    assert 'href="/demo">Try Demo</a>' in landing.text
+    assert "/demo" not in landing.text
+    assert "Try Demo" not in landing.text
 
     assert client.get("/signup").status_code == 200
     assert client.get("/login").status_code == 200
     assert client.get("/forgot-password").status_code == 200
     assert client.get("/reset-password").status_code == 200
     assert client.get("/verify-email").status_code == 200
-    assert client.get("/demo").status_code == 200
+    assert client.get("/demo").status_code == 404
+    assert "Try Demo" not in client.get("/signup").text
+    assert "Try Demo" not in client.get("/login").text
 
 
-def test_interview_api_requires_demo_or_account_access():
+def test_interview_api_requires_account_access_and_isolates_users():
     anonymous = TestClient(app, follow_redirects=False)
     assert anonymous.get("/dashboard").status_code == 303
     assert anonymous.post(
         "/api/candidates",
         json={"name": "Anonymous", "target_role": "Developer"},
     ).status_code == 401
-
-    demo = TestClient(app)
-    assert demo.get("/demo").status_code == 200
-    created = demo.post(
+    assert anonymous.get("/api/interviews/history").status_code == 401
+    anonymous.cookies.set("ai_demo", "legacy-demo-token")
+    assert anonymous.post(
         "/api/candidates",
-        json={"name": "Demo Candidate", "target_role": "Developer"},
+        json={"name": "Former Demo", "target_role": "Developer"},
+    ).status_code == 401
+
+    created = client.post(
+        "/api/candidates",
+        json={"name": "Account Candidate", "target_role": "Developer"},
     )
     assert created.status_code == 200
     interview_id = created.json()["interview_id"]
-    assert demo.get("/demo").status_code == 200
-    assert demo.get(f"/api/interviews/{interview_id}/question").status_code == 200
+    assert client.get(f"/api/interviews/{interview_id}/question").status_code == 200
 
-    other_demo = TestClient(app)
-    other_demo.get("/demo")
+    other = TestClient(app)
+    assert other.post(
+        "/api/auth/signup",
+        json={
+            "name": "Other User",
+            "email": f"other-{uuid4().hex}@example.test",
+            "password": "Practice-Password-123",
+        },
+    ).status_code == 200
     protected_paths = [
         ("GET", f"/api/interviews/{interview_id}/question", None),
         ("GET", f"/api/interviews/{interview_id}/resume-summary", None),
@@ -70,14 +94,15 @@ def test_interview_api_requires_demo_or_account_access():
         ("GET", f"/api/interviews/{interview_id}/report/pdf", None),
     ]
     for method, path, options in protected_paths:
-        response = other_demo.request(method, path, **(options or {}))
+        response = other.request(method, path, **(options or {}))
         assert response.status_code == 404
-    assert other_demo.post(
+    assert other.get("/api/interviews/history").json() == {"interviews": []}
+    assert other.post(
         f"/api/interviews/{interview_id}/resume",
         files={"file": ("resume.pdf", b"%PDF-1.4", "application/pdf")},
     ).status_code == 404
-    assert other_demo.delete(f"/api/interviews/{interview_id}").status_code == 404
-    assert demo.delete(f"/api/interviews/{interview_id}").status_code == 200
+    assert other.delete(f"/api/interviews/{interview_id}").status_code == 404
+    assert client.delete(f"/api/interviews/{interview_id}").status_code == 200
 
 
 def test_signup_and_login_require_matching_credentials():
@@ -88,10 +113,12 @@ def test_signup_and_login_require_matching_credentials():
     assert created.status_code == 200
     assert "password" not in created.json()
     assert account.get("/api/auth/me").status_code == 200
-    assert account.get("/demo", follow_redirects=False).status_code == 303
+    assert account.get("/dashboard").status_code == 200
+    assert account.get("/demo", follow_redirects=False).status_code == 404
 
     assert account.post("/api/auth/signup", json=credentials).status_code == 409
     account.post("/api/auth/logout")
+    assert account.get("/dashboard", follow_redirects=False).status_code == 303
     malformed = account.post(
         "/api/auth/signup",
         json={"name": "Bad Email", "email": "not-an-email", "password": "Practice-Password-123"},
@@ -108,6 +135,7 @@ def test_signup_and_login_require_matching_credentials():
         json={"email": email.upper(), "password": credentials["password"]},
     )
     assert accepted.status_code == 200
+    assert account.get("/dashboard").status_code == 200
     identity = account.get("/api/auth/me").json()
     assert identity["email"] == email
     token = account.cookies.get("ai_session")
@@ -117,6 +145,19 @@ def test_signup_and_login_require_matching_credentials():
             (identity["id"],),
         ).fetchone()["token"]
     assert stored_token != token
+
+
+def test_signup_rejects_weak_password():
+    account = TestClient(app)
+    response = account.post(
+        "/api/auth/signup",
+        json={
+            "name": "Weak Password",
+            "email": f"weak-{uuid4().hex}@example.test",
+            "password": "alllowercase123",
+        },
+    )
+    assert response.status_code == 422
 
 
 def test_auth_cookies_use_secure_flag_when_enabled(monkeypatch):
@@ -572,7 +613,10 @@ def test_database_uses_sqlite_foreign_keys_and_rejects_unknown_url(monkeypatch):
             )
 
     monkeypatch.setattr(settings, "database_url", "postgresql://unsupported")
-    with pytest.raises(ValueError, match="Only SQLite"):
+    with pytest.raises(ValueError, match="PostgreSQL"):
+        db_path()
+    monkeypatch.setattr(settings, "database_url", "mysql://unsupported")
+    with pytest.raises(ValueError, match="sqlite:/// or postgresql://"):
         db_path()
 
 

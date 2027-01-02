@@ -45,6 +45,14 @@ async function submitAccount(form, endpoint, button) {
       formError.textContent = "Password must be at least 8 characters.";
       return;
     }
+    if (
+      signupForm
+      && (!/[a-z]/.test(password) || !/[A-Z]/.test(password) || !/[0-9]/.test(password))
+    ) {
+      formError.textContent =
+        "Password must include uppercase and lowercase letters and at least one number.";
+      return;
+    }
 
     button.disabled = true;
     const originalText = button.textContent;
@@ -171,6 +179,15 @@ if (resetConfirmForm) {
       return;
     }
     const password = document.getElementById("newPassword").value;
+    if (password.length < 8) {
+      formError.textContent = "Password must be at least 8 characters.";
+      return;
+    }
+    if (!/[a-z]/.test(password) || !/[A-Z]/.test(password) || !/[0-9]/.test(password)) {
+      formError.textContent =
+        "Password must include uppercase and lowercase letters and at least one number.";
+      return;
+    }
     const button = document.getElementById("resetButton");
     button.disabled = true;
     try {

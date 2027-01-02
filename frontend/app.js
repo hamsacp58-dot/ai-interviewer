@@ -39,7 +39,9 @@ async function api(url, options = {}) {
     data = {};
   }
   if (!response.ok) {
-    throw new Error(data.detail || "Something went wrong.");
+    const error = new Error(data.detail || "Something went wrong.");
+    error.status = response.status;
+    throw error;
   }
   return data;
 }
@@ -72,10 +74,6 @@ function hideTyping() {
 }
 
 async function loadAccountOptions() {
-  if (window.location.pathname === "/demo") {
-    document.getElementById("accountName").textContent = "Guest demo";
-    return;
-  }
   try {
     const user = await api("/api/auth/me");
     const firstName = user.name.split(/\s+/)[0];
@@ -83,7 +81,11 @@ async function loadAccountOptions() {
     document.getElementById("accountAvatar").textContent = firstName.charAt(0).toUpperCase();
     document.getElementById("logoutButton").classList.remove("hidden");
   } catch (error) {
-    document.getElementById("accountName").textContent = "Guest demo";
+    if (error.status === 401) {
+      window.location.replace("/login");
+      return;
+    }
+    toast(error.message);
     return;
   }
   await loadInterviewHistory();
@@ -429,6 +431,14 @@ function renderResults(report) {
       <div class="report-card">
         <h3>Areas to improve</h3>
         <ul>${report.areas_to_improve.map((item) => `<li>${escapeHtml(item)}</li>`).join("")}</ul>
+      </div>
+      <div class="report-card">
+        <h3>Skills to develop</h3>
+        <ul>${(report.missing_skills || []).map((item) => `<li>${escapeHtml(item)}</li>`).join("") || "<li>No specific missing skills were identified.</li>"}</ul>
+      </div>
+      <div class="report-card">
+        <h3>Project recommendations</h3>
+        <ul>${(report.project_recommendations || []).map((item) => `<li>${escapeHtml(item)}</li>`).join("") || "<li>No additional project recommendation was identified.</li>"}</ul>
       </div>
       <div class="report-card feedback-list">
         <h3>Question-by-question feedback</h3>

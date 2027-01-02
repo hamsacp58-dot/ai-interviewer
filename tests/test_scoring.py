@@ -16,12 +16,16 @@ def test_validate_evaluation_range():
             },
             "strengths": ["Clear explanation"],
             "improvements": ["Add an example"],
+            "missing_skills": ["Testing"],
+            "project_recommendations": ["Build a small API project"],
             "feedback": "Good answer.",
         },
         "Q1",
     )
     assert evaluation["score"] == 4
     assert evaluation["question_id"] == "Q1"
+    assert evaluation["missing_skills"] == ["Testing"]
+    assert evaluation["project_recommendations"] == ["Build a small API project"]
 
 
 def test_missing_categories_are_renormalized():

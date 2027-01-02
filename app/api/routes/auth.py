@@ -2,7 +2,6 @@ import hashlib
 import logging
 import re
 import secrets
-import sqlite3
 import time
 from datetime import datetime, timedelta, timezone
 
@@ -11,15 +10,13 @@ from pydantic import BaseModel, Field, field_validator
 
 from app.core.config import settings
 from app.core.security import generate_id, hash_password, verify_password
-from app.database import connect, utc_now
+from app.database import connect, database_integrity_error_types, utc_now
 from app.services.email_service import EmailDeliveryError, is_email_configured, send_email
 
 
 router = APIRouter(prefix="/api/auth", tags=["authentication"])
 SESSION_COOKIE = "ai_session"
-DEMO_COOKIE = "ai_demo"
 SESSION_TTL_DAYS = 7
-DEMO_TTL_HOURS = 12
 EMAIL_LOCAL_PATTERN = re.compile(r"^[A-Z0-9.!#$%&'*+/=?^_`{|}~-]+$", re.IGNORECASE)
 EMAIL_DOMAIN_LABEL_PATTERN = re.compile(r"^[A-Z0-9](?:[A-Z0-9-]{0,61}[A-Z0-9])?$", re.IGNORECASE)
 logger = logging.getLogger(__name__)
@@ -72,6 +69,19 @@ class AccountCreate(BaseModel):
     def normalized_email(cls, value: str) -> str:
         return normalize_email(value)
 
+    @field_validator("password")
+    @classmethod
+    def valid_password(cls, value: str) -> str:
+        if not (
+            any(character.islower() for character in value)
+            and any(character.isupper() for character in value)
+            and any(character.isdigit() for character in value)
+        ):
+            raise ValueError(
+                "Password must include at least one uppercase letter, one lowercase letter, and one number."
+            )
+        return value
+
 
 class LoginRequest(BaseModel):
     email: str = Field(min_length=5, max_length=254)
@@ -100,6 +110,19 @@ class PasswordResetConfirm(BaseModel):
     token: str = Field(min_length=32, max_length=256)
     password: str = Field(min_length=8, max_length=128)
 
+    @field_validator("password")
+    @classmethod
+    def valid_password(cls, value: str) -> str:
+        if not (
+            any(character.islower() for character in value)
+            and any(character.isupper() for character in value)
+            and any(character.isdigit() for character in value)
+        ):
+            raise ValueError(
+                "Password must include at least one uppercase letter, one lowercase letter, and one number."
+            )
+        return value
+
 
 def create_session(response: Response, user_id: str) -> None:
     token = secrets.token_urlsafe(32)
@@ -120,39 +143,6 @@ def create_session(response: Response, user_id: str) -> None:
         samesite="lax",
         secure=settings.auth_cookie_secure,
         max_age=SESSION_TTL_DAYS * 24 * 60 * 60,
-    )
-
-
-def create_demo_session(request: Request, response: Response) -> None:
-    token = request.cookies.get(DEMO_COOKIE)
-    now = datetime.now(timezone.utc)
-    now_text = now.isoformat(timespec="seconds").replace("+00:00", "Z")
-    with connect() as conn:
-        valid_session = (
-            conn.execute(
-                "SELECT token FROM demo_sessions WHERE token = ? AND expires_at > ?",
-                (_token_digest(token), now_text),
-            ).fetchone()
-            if token
-            else None
-        )
-    if not valid_session:
-        token = secrets.token_urlsafe(32)
-        expires = now + timedelta(hours=DEMO_TTL_HOURS)
-        expires_text = expires.isoformat(timespec="seconds").replace("+00:00", "Z")
-        with connect() as conn:
-            conn.execute("DELETE FROM demo_sessions WHERE expires_at <= ?", (now_text,))
-            conn.execute(
-                "INSERT INTO demo_sessions (token, created_at, expires_at) VALUES (?, ?, ?)",
-                (_token_digest(token), now_text, expires_text),
-            )
-    response.set_cookie(
-        key=DEMO_COOKIE,
-        value=token,
-        httponly=True,
-        samesite="lax",
-        secure=settings.auth_cookie_secure,
-        max_age=DEMO_TTL_HOURS * 60 * 60,
     )
 
 
@@ -178,16 +168,7 @@ def get_access_owner(request: Request) -> str:
     user = get_session_user(request)
     if user:
         return f"user:{user['id']}"
-    token = request.cookies.get(DEMO_COOKIE)
-    if token:
-        with connect() as conn:
-            demo = conn.execute(
-                "SELECT token FROM demo_sessions WHERE token = ? AND expires_at > ?",
-                (_token_digest(token), utc_now()),
-            ).fetchone()
-        if demo:
-            return f"demo:{_token_digest(token)}"
-    raise HTTPException(status_code=401, detail="Sign in or open Try Demo to continue.")
+    raise HTTPException(status_code=401, detail="Sign in to continue.")
 
 
 def require_interview_owner(interview_id: str, request: Request) -> str:
@@ -295,7 +276,7 @@ def signup(payload: AccountCreate, request: Request, response: Response):
                     utc_now(),
                 ),
             )
-        except sqlite3.IntegrityError as exc:
+        except database_integrity_error_types() as exc:
             raise HTTPException(status_code=409, detail="An account already exists with this email.") from exc
     if verification_required:
         token = _issue_account_token(user_id, "verify_email", timedelta(hours=24))

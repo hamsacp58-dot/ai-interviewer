@@ -1,6 +1,6 @@
 # AI Interviewer
 
-🚀 **Live Demo:** [Open AI Interviewer](https://ai-interviewer-3e5l.onrender.com)
+🚀 **Live website:** [Open AI Interviewer](https://ai-interviewer-3e5l.onrender.com)
 
 💻 **GitHub Repository:** [hamsacp58-dot/ai-interviewer](https://github.com/hamsacp58-dot/ai-interviewer)
 
@@ -8,9 +8,9 @@ AI Interviewer is a resume-aware mock interview app for practising interviews fo
 
 This is a practice tool, not a hiring or employability assessment.
 
-## Live demo
+## Live website
 
-[Open the live AI Interviewer demo](https://ai-interviewer-3e5l.onrender.com). The deployment uses Render's free web service; it may take about a minute to wake after inactivity, and its temporary SQLite data can be lost when it sleeps, restarts, or redeploys.
+[Open AI Interviewer](https://ai-interviewer-3e5l.onrender.com). The deployment uses Render's existing free web service; it may take about a minute to wake after inactivity.
 
 ## Deploy on Render
 
@@ -38,7 +38,19 @@ The existing `render.yaml` already declares the SMTP settings. For the existing 
 
 For an existing deployment, add or update the values in that service's **Environment** page, save, and wait for Render to redeploy. Gmail requires a Google App Password and permission for the sender address. Do not put the password in `render.yaml`, Git, or chat. If one of the SMTP settings is missing, registration, verification-link resend, and password recovery return a configuration error naming the required settings.
 
-The public service supports account login, but its Try Demo flow is intentionally public. It uses an ephemeral filesystem, so accounts, sessions, and interview data can be lost when the service sleeps, restarts, or redeploys. Do not upload sensitive resumes or use this as a production service. Text interview features need a working Groq key; video mode needs a Beyond Presence Managed Agent ID configured in Render.
+Render Free web services block outbound SMTP ports `25`, `465`, and `587`. Even with valid Gmail credentials, account email delivery may therefore require a provider or hosting path that permits SMTP egress. No live SMTP delivery is claimed until an inbox receives and opens a real message.
+
+The public service requires account creation or login before interview features are available. It uses an ephemeral filesystem, so accounts, sessions, and interview data can be lost when the service sleeps, restarts, or redeploys. Do not upload sensitive resumes or use this as a production service. Text interview features need a working Groq key; video mode needs a Beyond Presence Managed Agent ID configured in Render.
+
+## Database configuration
+
+The existing deployment and local development use SQLite. Keep this storage configuration unchanged until a verified backup of the actual live SQLite database is available:
+
+```powershell
+DATABASE_URL=sqlite:///./ai_interviewer.db
+```
+
+Do not switch the live service to PostgreSQL or another database, and do not overwrite or delete the live SQLite database without an integrity-checked backup.
 
 ## Features
 
@@ -54,7 +66,7 @@ The public service supports account login, but its Try Demo flow is intentionall
 - Private history for signed-in users to reopen completed text interview reports
 - Optional email verification and single-use, time-limited password-reset links over configurable SMTP
 - Fixed-window request limits on sign-in, signup, resume uploads, and AI-backed interview actions
-- Account-owned interview sessions plus an isolated, temporary public demo session
+- Account-owned interview sessions; authentication is required to create or review interview data
 
 ## Technology
 
@@ -142,7 +154,7 @@ With the virtual environment activated:
 uvicorn app.main:app --reload
 ```
 
-Open <http://127.0.0.1:8000>. Create an account at `/signup` to use the account dashboard, or choose **Try Demo** to open a temporary guest session. FastAPI's interactive API documentation is available at <http://127.0.0.1:8000/docs>.
+Open <http://127.0.0.1:8000>, then create an account at `/signup` or log in at `/login` to use the interview dashboard. FastAPI's interactive API documentation is available at <http://127.0.0.1:8000/docs>.
 
 Set `AUTH_COOKIE_SECURE=true` when serving the application over HTTPS. Render configures this automatically. Keep it `false` only for local HTTP development.
 
@@ -185,9 +197,9 @@ Tests cover provider-independent behavior and mock SMTP/provider calls; they do 
 - **Video mode** embeds a configured Beyond Presence Managed Agent. The video conversation is handled by that provider; this app does not create a text-mode score report for video interviews.
 - If the video agent ID is missing, video start returns a user-friendly message; `/api/health` reports `video_configured: false`. This flag checks that an ID is set, not that the provider agent is reachable.
 - Resume text and text answers are sent to Groq when using AI features. Video/audio is processed by Beyond Presence when video mode is used.
-- Interview APIs require either a valid account session or a temporary demo session. Interview records are scoped to their creating account or demo session. The public demo is shared only within the browser session that opened it; it does not provide account-backed data retention.
+- Interview APIs require a valid account session. Interview records are scoped to the signed-in account, and other accounts cannot access them.
 - Email verification is enabled in the Render blueprint but requires SMTP credentials to be added to the service before account creation can send mail. Real email delivery has not been verified by the test suite; tests use a mocked SMTP transport.
 - SQLite is used for both account and interview data. Data may be lost when the free Render service sleeps, restarts, or redeploys; durable storage requires a managed database or persistent disk.
-- Fixed-window request limits: signup 5/email/hour, login 10/email/15 minutes, verification resend and reset requests 3/email/15 minutes, candidate creation 10/account-or-demo/hour, resume uploads 5/account-or-demo/hour, interview starts 10/account-or-demo/hour, and answer evaluations 50/account-or-demo/hour. These basic application limits are not a replacement for edge-level abuse monitoring.
+- Fixed-window request limits: signup 5/email/hour, login 10/email/15 minutes, verification resend and reset requests 3/email/15 minutes, candidate creation 10/account/hour, resume uploads 5/account/hour, interview starts 10/account/hour, and answer evaluations 50/account/hour. These basic application limits are not a replacement for edge-level abuse monitoring.
 - Account deletion is not currently exposed as a user-facing account setting.
 - Scores and feedback are AI-generated practice guidance, may contain errors, and are not scientifically validated measures of job performance.

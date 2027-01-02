@@ -299,7 +299,7 @@ h1, h2, h3, h4, .welcome-card h1, .panel-heading h2, .chat-header h2,
 .modal { background:rgba(15,23,42,.4) }
 .modal-card { border:1px solid var(--line);box-shadow:0 24px 70px rgba(15,23,42,.18) }
 .modal-card .primary-button { background:#b91c1c }
-.toast { background:var(--navy);box-shadow:0 12px 32px rgba(15,23,42,.18) }
+.toast { background:var(--ink);box-shadow:0 12px 32px rgba(15,23,42,.18) }
 
 @media (max-width:800px) {
   .topbar { padding:0 18px }

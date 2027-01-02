@@ -1,4 +1,3 @@
-import sqlite3
 from pathlib import Path
 
 from fastapi import FastAPI, HTTPException, Request
@@ -11,13 +10,12 @@ from app.api.routes.interviews import router as interviews_router
 from app.api.routes.reports import router as reports_router
 from app.api.routes.resumes import router as resumes_router
 from app.api.routes.auth import (
-    create_demo_session,
     get_session_user,
     require_interview_owner,
     router as auth_router,
 )
 from app.core.config import settings
-from app.database import connect, init_db
+from app.database import connect, database_error_types, init_db
 from app.services.video_service import is_video_configured
 
 init_db()
@@ -48,7 +46,7 @@ def health():
     try:
         with connect() as conn:
             conn.execute("SELECT 1")
-    except sqlite3.Error as exc:
+    except database_error_types() as exc:
         raise HTTPException(status_code=503, detail="Database unavailable.") from exc
     return {
         "status": "ok",
@@ -103,18 +101,6 @@ def dashboard(request: Request):
     if not index_file.exists():
         raise HTTPException(status_code=404, detail="Frontend not built.")
     return FileResponse(index_file)
-
-
-@app.get("/demo")
-def demo(request: Request):
-    if get_session_user(request):
-        return RedirectResponse(url="/dashboard", status_code=303)
-    index_file = frontend / "index.html"
-    if not index_file.exists():
-        raise HTTPException(status_code=404, detail="Frontend not built.")
-    page = FileResponse(index_file)
-    create_demo_session(request, page)
-    return page
 
 
 @app.get("/login")

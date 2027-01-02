@@ -148,7 +148,11 @@ Return:
   }},
   "strengths": [],
   "improvements": [],
+  "missing_skills": [],
+  "project_recommendations": [],
   "feedback": ""
 }}
-All category scores must be integers from 0 through 5."""
+All category scores must be integers from 0 through 5.
+Missing skills must be practical role-related skills that the answer or resume evidence did not demonstrate.
+Project recommendations must be concrete portfolio projects relevant to the target role. Do not invent facts."""
         return self._request_json(system, user)

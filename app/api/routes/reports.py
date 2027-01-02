@@ -64,6 +64,12 @@ def download_pdf(interview_id: str, request: Request):
     story.append(Paragraph("Areas to improve", styles["Heading2"]))
     for item in report["areas_to_improve"]:
         story.append(Paragraph(f"- {escape(str(item))}", styles["BodyText"]))
+    story.append(Paragraph("Skills to develop", styles["Heading2"]))
+    for item in report.get("missing_skills", []):
+        story.append(Paragraph(f"- {escape(str(item))}", styles["BodyText"]))
+    story.append(Paragraph("Project recommendations", styles["Heading2"]))
+    for item in report.get("project_recommendations", []):
+        story.append(Paragraph(f"- {escape(str(item))}", styles["BodyText"]))
     story.append(Paragraph("Question feedback", styles["Heading2"]))
     for item in report["question_feedback"]:
         story.append(Paragraph(

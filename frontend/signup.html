@@ -25,7 +25,7 @@
             <input id="email" name="email" type="email" autocomplete="email" placeholder="you@example.com" required />
             <label for="password">Password</label>
             <div class="password-field">
-              <input id="password" name="password" type="password" autocomplete="new-password" placeholder="At least 8 characters" minlength="8" maxlength="128" required />
+              <input id="password" name="password" type="password" autocomplete="new-password" placeholder="8+ characters with uppercase, lowercase, and a number" minlength="8" maxlength="128" required />
               <button type="button" class="password-toggle" data-target="password" aria-label="Show password">Show</button>
             </div>
             <div id="formError" class="form-error" role="alert"></div>
@@ -37,8 +37,6 @@
             <input id="resendEmail" name="email" type="email" autocomplete="email" placeholder="you@example.com" required />
             <button class="secondary-submit" type="submit">Send a new link</button>
           </form>
-          <div class="auth-divider"><span>or</span></div>
-          <a class="demo-button" href="/demo">Try Demo <span aria-hidden="true">→</span></a>
           <p class="auth-switch">Already have an account? <a href="/login">Log in</a></p>
         </div>
         <p class="auth-footer">Use a practice password and avoid uploading sensitive personal information.</p>
