@@ -21,8 +21,10 @@ EMAIL_LOCAL_PATTERN = re.compile(r"^[A-Z0-9.!#$%&'*+/=?^_`{|}~-]+$", re.IGNORECA
 EMAIL_DOMAIN_LABEL_PATTERN = re.compile(r"^[A-Z0-9](?:[A-Z0-9-]{0,61}[A-Z0-9])?$", re.IGNORECASE)
 logger = logging.getLogger(__name__)
 SMTP_CONFIGURATION_INSTRUCTIONS = (
-    "Configure SMTP_USERNAME, SMTP_PASSWORD, and SMTP_SENDER; for Gmail, use "
-    "SMTP_HOST=smtp.gmail.com, SMTP_PORT=587, and SMTP_USE_TLS=true."
+    "For Render Free, configure EMAIL_PROVIDER=brevo, BREVO_API_KEY, and SMTP_SENDER "
+    "with a verified Brevo sender. For an SMTP host that allows outbound SMTP, configure "
+    "SMTP_USERNAME, SMTP_PASSWORD, SMTP_SENDER, SMTP_HOST, SMTP_PORT, and SMTP_USE_TLS "
+    "(Gmail: SMTP_HOST=smtp.gmail.com, SMTP_PORT=587, SMTP_USE_TLS=true)."
 )
 
 

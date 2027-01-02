@@ -18,29 +18,34 @@ The root `render.yaml` defines the existing free Python web service. To update t
 
 1. Open the existing `ai-interviewer` service in Render and confirm it uses this repository's `main` branch. Do not create another service or change the current URL.
 2. Check that the build command is `pip install -r requirements.txt` and the start command is `uvicorn app.main:app --host 0.0.0.0 --port $PORT`.
-3. Configure `GROQ_API_KEY` for text features and the three SMTP variables for account email. Add `BEYOND_PRESENCE_AGENT_ID` only if you intend to enable video. Keep credentials in Render's environment settings only.
+3. Configure `GROQ_API_KEY` for text features and the email-provider variables below. Add `BEYOND_PRESENCE_AGENT_ID` only if you intend to enable video. Keep credentials in Render's environment settings only.
 4. Save the environment changes, wait for the existing service to deploy, then check its existing URL and `/api/health`.
 
-### Render email environment variables
+### Account email on Render Free
 
-The existing `render.yaml` already declares the SMTP settings. For the existing Render service, open **Environment** and make sure these exact variables are present. The `sync: false` values are secrets that the blueprint does not populate; add them in Render rather than in this repository.
+Render Free blocks outbound SMTP on ports `25`, `465`, and `587`. Gmail SMTP therefore cannot deliver from this service, even with a valid App Password. The app can use [Brevo's HTTPS transactional email API](https://developers.brevo.com/docs/send-a-transactional-email) instead; Render Free allows the app's outbound HTTPS requests. Brevo's [free plan](https://help.brevo.com/hc/en-us/articles/208589409-About-Brevo-s-pricing-plans) currently includes 300 daily sends, including transactional emails, and free-plan emails include Brevo branding. Check the provider's current terms and limits before relying on it.
 
-| Variable | Value |
-| --- | --- |
-| `SMTP_HOST` | `smtp.gmail.com` |
-| `SMTP_PORT` | `587` |
-| `SMTP_USE_TLS` | `true` (STARTTLS) |
-| `SMTP_USERNAME` | Your Gmail account address |
-| `SMTP_PASSWORD` | That account's Google App Password (not its normal password) |
-| `SMTP_SENDER` | The same Gmail address or an authorized Gmail alias |
-| `AUTH_EMAIL_VERIFICATION_REQUIRED` | `true` |
-| `PUBLIC_BASE_URL` | `https://ai-interviewer-3e5l.onrender.com` |
+To configure the existing Render service without placing credentials in the repository:
 
-For an existing deployment, add or update the values in that service's **Environment** page, save, and wait for Render to redeploy. Gmail requires a Google App Password and permission for the sender address. Do not put the password in `render.yaml`, Git, or chat. If one of the SMTP settings is missing, registration, verification-link resend, and password recovery return a configuration error naming the required settings.
+1. Create a Brevo account and activate transactional email.
+2. Register and verify a sender address in Brevo using its [sender setup guide](https://help.brevo.com/hc/en-us/articles/208836149-Create-a-new-sender-From-name-and-From-email). Follow any sender/domain authentication requirements; use an address you control.
+3. Generate a Brevo API key using its [API-key authentication guide](https://developers.brevo.com/docs/authentication-schemes). Use the API key, not the SMTP key or your account password.
+4. In the existing Render service's **Environment** page, set:
 
-Render Free web services block outbound SMTP ports `25`, `465`, and `587`. Even with valid Gmail credentials, account email delivery may therefore require a provider or hosting path that permits SMTP egress. No live SMTP delivery is claimed until an inbox receives and opens a real message.
+   | Variable | Value |
+   | --- | --- |
+   | `EMAIL_PROVIDER` | `brevo` |
+   | `BREVO_API_KEY` | Your Brevo API key (secret) |
+   | `SMTP_SENDER` | The verified sender email address |
+   | `AUTH_EMAIL_VERIFICATION_REQUIRED` | `true` |
+   | `PUBLIC_BASE_URL` | `https://ai-interviewer-3e5l.onrender.com` |
 
-The public service requires account creation or login before interview features are available. It uses an ephemeral filesystem, so accounts, sessions, and interview data can be lost when the service sleeps, restarts, or redeploys. Do not upload sensitive resumes or use this as a production service. Text interview features need a working Groq key; video mode needs a Beyond Presence Managed Agent ID configured in Render.
+5. Save the environment changes and wait for the existing service to redeploy. Keep the key only in Render's secret environment settings. The SMTP credential fields are unused when `EMAIL_PROVIDER=brevo`.
+6. With an inbox you control, register a new test account, open the verification message, and verify it. Request password recovery for that test account, open the reset email, set a new password, and test login with the new password. Confirm the old password no longer works. Do not paste email links or tokens into chat or logs.
+
+For local development or a host that permits SMTP, set `EMAIL_PROVIDER=smtp` and configure `SMTP_HOST`, `SMTP_PORT`, `SMTP_USE_TLS=true`, `SMTP_USERNAME`, `SMTP_PASSWORD`, and `SMTP_SENDER`. Gmail requires an App Password and usually uses port 587; this will not work from Render Free due to its outbound SMTP restriction. Email is only verified after a real message arrives and the links complete the flow. Mocked tests do not establish live delivery.
+
+The public service requires account creation or login before interview features are available. Text interview features need a working Groq key; video mode needs a Beyond Presence Managed Agent ID configured in Render. The limitations of the current SQLite deployment are detailed below.
 
 ## Database configuration
 
@@ -51,6 +56,8 @@ DATABASE_URL=sqlite:///./ai_interviewer.db
 ```
 
 Do not switch the live service to PostgreSQL or another database, and do not overwrite or delete the live SQLite database without an integrity-checked backup.
+
+**Important production limitation:** the existing Render Free web service has an ephemeral filesystem. Render documents that local files, including SQLite databases, can be lost when a Free service spins down, restarts, or redeploys; Free web services cannot attach persistent disks. See [Render Free limitations](https://render.com/docs/free#local-files-lost-on-redeploy). There is no change in this repository that can make the current SQLite file durable on that plan. The checked-out `ai_interviewer.db` is a local file and must not be treated as a backup of the live database. No live database backup has been obtained or verified, and no migration or storage change has been performed. Keep using the current service only with awareness of the risk; do not run the optional migration script against production. Render's Free Postgres also has plan limits and expiration, so it is not a suitable automatic replacement without separately evaluating those terms and preserving a verified backup.
 
 ## Features
 
@@ -128,6 +135,8 @@ CORS_ORIGINS=http://localhost:8000,http://127.0.0.1:8000
 AUTH_COOKIE_SECURE=false
 AUTH_EMAIL_VERIFICATION_REQUIRED=false
 PUBLIC_BASE_URL=http://127.0.0.1:8000
+EMAIL_PROVIDER=smtp
+BREVO_API_KEY=
 SMTP_HOST=smtp.gmail.com
 SMTP_PORT=587
 # Gmail address, Gmail App Password, and the same address or an authorized alias:
@@ -140,11 +149,17 @@ SMTP_TIMEOUT_SECONDS=10
 
 Set `GROQ_API_KEY` to your own Groq key. Set `BEYOND_PRESENCE_AGENT_ID` only when enabling video mode. The agent ID is used to build the provider iframe URL; this app does not call the Beyond Presence REST API or require its API key. Keep API keys private and review each provider's data-handling terms before sending resume text, answers, voice, or video to it.
 
-For Gmail SMTP, keep `SMTP_HOST=smtp.gmail.com`, `SMTP_PORT=587`, and `SMTP_USE_TLS=true` (STARTTLS). Set `SMTP_USERNAME` to the Gmail account, `SMTP_PASSWORD` to that account's 16-character Google App Password (without spaces, not its normal password), and `SMTP_SENDER` to that account or an authorized Gmail alias. All three values and TLS are required; the application refuses to send mail with missing credentials or TLS disabled. Store credentials only in environment variables or deployment secret settings. `.env` is ignored by Git; `.env.example` contains empty placeholders.
+For Gmail SMTP, keep `EMAIL_PROVIDER=smtp`, `SMTP_HOST=smtp.gmail.com`, `SMTP_PORT=587`, and `SMTP_USE_TLS=true` (STARTTLS). Set `SMTP_USERNAME` to the Gmail account, `SMTP_PASSWORD` to that account's Google App Password (not its normal password), and `SMTP_SENDER` to that account or an authorized alias. SMTP cannot egress from Render Free. On Render Free, use `EMAIL_PROVIDER=brevo`, `BREVO_API_KEY`, and a Brevo-verified `SMTP_SENDER`; the app sends through Brevo's HTTPS API. Store credentials only in environment variables or deployment secret settings. `.env` is ignored by Git; `.env.example` contains empty placeholders.
 
 To enable account verification, set `AUTH_EMAIL_VERIFICATION_REQUIRED=true`. `PUBLIC_BASE_URL` must be the canonical HTTPS origin in production so emailed links point to the correct site. Local development defaults to verification disabled.
 
 To safely verify real delivery after configuring the Render environment variables, use an inbox you control: create a new account, receive and open its verification email, then request a password reset for that account, receive the reset email, and complete the reset. Do not share the App Password or the links/tokens from either email. Mocked tests do not establish live delivery; delivery is verified only after the emails arrive in that inbox.
+
+### Safe Beyond Presence video test
+
+The current app builds `https://bey.chat/<BEYOND_PRESENCE_AGENT_ID>` and embeds that URL in an iframe. `/api/health` reports whether an ID is present; it does not check whether that agent is valid, reachable, active, or free to use. Check your Beyond Presence account's current plan, usage, and data-processing terms before testing; do not assume video usage is free.
+
+For an actual end-to-end test, configure the Managed Agent ID only in Render's secret environment settings, wait for the existing service to redeploy, and confirm `/api/health` reports `video_configured: true`. Sign in with an account you control, start a new practice, use a non-sensitive test resume, choose video, and grant camera/microphone permissions only after the browser prompts you and you consent. Confirm the embedded agent actually loads and can hear/respond; an iframe displaying or a `true` health flag alone is not a pass. End the session using **End video interview**, then verify the app displays its video-completion notice. Video mode is only an embedded provider conversation: this app does not capture its transcript, evaluate answers, or create a scorecard/history report for that mode. Revoke browser permissions when finished. Do not use a real user's resume or account for a smoke test.
 
 ## Run
 
@@ -162,7 +177,7 @@ Set `AUTH_COOKIE_SECURE=true` when serving the application over HTTPS. Render co
 
 | Method | Endpoint | Purpose |
 | --- | --- | --- |
-| `GET` | `/api/health` | Health plus Groq and video-configuration status (booleans only) |
+| `GET` | `/api/health` | Health plus Groq, email-provider configuration, and video-configuration status (booleans only; not a delivery/reachability test) |
 | `POST` | `/api/candidates` | Create a candidate and interview session |
 | `POST` | `/api/interviews/{interview_id}/resume` | Upload and analyze a PDF resume |
 | `GET` | `/api/interviews/{interview_id}/resume-summary` | Retrieve the latest resume summary |

@@ -16,6 +16,7 @@ from app.api.routes.auth import (
 )
 from app.core.config import settings
 from app.database import connect, database_error_types, init_db
+from app.services.email_service import is_email_configured
 from app.services.video_service import is_video_configured
 
 init_db()
@@ -51,6 +52,7 @@ def health():
     return {
         "status": "ok",
         "groq_configured": bool(settings.groq_api_key),
+        "email_configured": is_email_configured(),
         "video_configured": is_video_configured(),
     }
 

@@ -27,6 +27,10 @@ services:
         value: true
       - key: PUBLIC_BASE_URL
         value: https://ai-interviewer-3e5l.onrender.com
+      - key: EMAIL_PROVIDER
+        value: brevo
+      - key: BREVO_API_KEY
+        sync: false
       - key: SMTP_HOST
         value: smtp.gmail.com
       - key: SMTP_PORT

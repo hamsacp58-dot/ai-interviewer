@@ -1,8 +1,11 @@
+import io
+import json
 import sqlite3
 import re
 import smtplib
 import ssl
 from uuid import uuid4
+from urllib.error import HTTPError
 
 import pytest
 from fastapi import HTTPException
@@ -290,8 +293,76 @@ def test_smtp_environment_variables_load_securely(monkeypatch):
     assert configured.smtp_use_tls is True
 
 
+def test_brevo_api_email_uses_secret_and_verified_sender(monkeypatch):
+    from app.services import email_service
+
+    requests = []
+
+    class FakeResponse:
+        status = 201
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *args):
+            return None
+
+    monkeypatch.setattr(settings, "email_provider", "brevo")
+    monkeypatch.setattr(settings, "brevo_api_key", SecretStr("test-brevo-secret"))
+    monkeypatch.setattr(settings, "smtp_sender", "verified@example.test")
+    monkeypatch.setattr(
+        email_service,
+        "urlopen",
+        lambda request, timeout: (requests.append((request, timeout)) or FakeResponse()),
+    )
+
+    assert email_service.is_email_configured()
+    email_service.send_email("user@example.test", "Verify account", "Open this link.")
+
+    request, timeout = requests[0]
+    assert request.full_url == "https://api.brevo.com/v3/smtp/email"
+    assert request.get_header("Api-key") == "test-brevo-secret"
+    assert json.loads(request.data) == {
+        "sender": {"email": "verified@example.test"},
+        "to": [{"email": "user@example.test"}],
+        "subject": "Verify account",
+        "textContent": "Open this link.",
+    }
+    assert timeout == settings.smtp_timeout_seconds
+
+
+def test_brevo_api_email_reports_authentication_failure_without_response_body(monkeypatch):
+    from app.services import email_service
+
+    monkeypatch.setattr(settings, "email_provider", "brevo")
+    monkeypatch.setattr(settings, "brevo_api_key", SecretStr("private-test-key"))
+    monkeypatch.setattr(settings, "smtp_sender", "verified@example.test")
+    monkeypatch.setattr(
+        email_service,
+        "urlopen",
+        lambda *args, **kwargs: (_ for _ in ()).throw(
+            HTTPError(
+                email_service.BREVO_EMAIL_URL,
+                401,
+                "Unauthorized",
+                {},
+                io.BytesIO(b"private provider response"),
+            )
+        ),
+    )
+
+    with pytest.raises(email_service.EmailDeliveryError) as error:
+        email_service.send_email("user@example.test", "Verify account", "Open this link.")
+
+    assert error.value.category == "authentication"
+    assert "private provider response" not in str(error.value)
+    assert "private-test-key" not in str(error.value)
+
+
 def test_signup_requires_mail_configuration_when_verification_is_enabled(monkeypatch):
     monkeypatch.setattr(settings, "auth_email_verification_required", True)
+    monkeypatch.setattr(settings, "email_provider", "smtp")
+    monkeypatch.setattr(settings, "brevo_api_key", SecretStr(""))
     monkeypatch.setattr(settings, "smtp_host", "")
     monkeypatch.setattr(settings, "smtp_username", "")
     monkeypatch.setattr(settings, "smtp_password", SecretStr(""))
@@ -304,8 +375,8 @@ def test_signup_requires_mail_configuration_when_verification_is_enabled(monkeyp
         json={"name": "No Mail", "email": email, "password": "Practice-Password-123"},
     )
     assert response.status_code == 503
-    assert "SMTP_USERNAME" in response.json()["detail"]
-    assert "SMTP_PASSWORD" in response.json()["detail"]
+    assert "BREVO_API_KEY" in response.json()["detail"]
+    assert "EMAIL_PROVIDER=brevo" in response.json()["detail"]
     assert "SMTP_SENDER" in response.json()["detail"]
     assert "SMTP_HOST=smtp.gmail.com" in response.json()["detail"]
     assert "SMTP_PORT=587" in response.json()["detail"]
@@ -580,13 +651,31 @@ def test_database_migration_adds_interview_owner_without_dropping_data(tmp_path,
 
 def test_health_reports_video_configuration_without_secrets(monkeypatch):
     monkeypatch.setattr(settings, "beyond_presence_agent_id", "")
+    monkeypatch.setattr(settings, "email_provider", "smtp")
+    monkeypatch.setattr(settings, "smtp_host", "")
+    monkeypatch.setattr(settings, "smtp_username", "")
+    monkeypatch.setattr(settings, "smtp_password", SecretStr(""))
+    monkeypatch.setattr(settings, "smtp_sender", "")
     response = client.get("/api/health")
     assert response.status_code == 200
     assert response.json() == {
         "status": "ok",
         "groq_configured": bool(settings.groq_api_key),
+        "email_configured": False,
         "video_configured": False,
     }
+
+
+def test_health_reports_brevo_configuration_without_exposing_key(monkeypatch):
+    monkeypatch.setattr(settings, "email_provider", "brevo")
+    monkeypatch.setattr(settings, "brevo_api_key", SecretStr("private-test-key"))
+    monkeypatch.setattr(settings, "smtp_sender", "verified@example.test")
+
+    response = client.get("/api/health")
+
+    assert response.status_code == 200
+    assert response.json()["email_configured"] is True
+    assert "private-test-key" not in response.text
 
 
 def test_health_reports_database_unavailable_without_leaking_details(monkeypatch):

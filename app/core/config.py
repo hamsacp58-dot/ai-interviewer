@@ -13,6 +13,8 @@ class Settings(BaseSettings):
     auth_cookie_secure: bool = False
     auth_email_verification_required: bool = False
     public_base_url: str = "http://127.0.0.1:8000"
+    email_provider: str = "smtp"
+    brevo_api_key: SecretStr = SecretStr("")
     smtp_host: str = "smtp.gmail.com"
     smtp_port: int = Field(default=587, ge=1, le=65535)
     smtp_username: str = ""
