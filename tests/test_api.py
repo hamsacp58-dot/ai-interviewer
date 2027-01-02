@@ -1,5 +1,7 @@
 import sqlite3
 import re
+import smtplib
+import ssl
 from uuid import uuid4
 
 import pytest
@@ -139,7 +141,10 @@ def test_email_verification_and_single_use_password_reset(monkeypatch):
     sent_messages = []
     monkeypatch.setattr(settings, "auth_email_verification_required", True)
     monkeypatch.setattr(settings, "smtp_host", "smtp.gmail.com")
+    monkeypatch.setattr(settings, "smtp_username", "interviewer@example.test")
+    monkeypatch.setattr(settings, "smtp_password", SecretStr("mock-test-app-password"))
     monkeypatch.setattr(settings, "smtp_sender", "interviewer@example.test")
+    monkeypatch.setattr(settings, "smtp_use_tls", True)
     monkeypatch.setattr(
         "app.api.routes.auth.send_email",
         lambda recipient, subject, body: sent_messages.append((recipient, subject, body)),
@@ -154,12 +159,25 @@ def test_email_verification_and_single_use_password_reset(monkeypatch):
     )
     assert created.status_code == 200
     assert created.json()["status"] == "verification_required"
+    assert sent_messages[-1][0] == email
+    assert sent_messages[-1][1] == "Verify your AI Interviewer account"
+    assert "/verify-email#token=" in sent_messages[-1][2]
+    assert "expires in 24 hours" in sent_messages[-1][2]
     assert account.get("/api/auth/me").status_code == 401
     assert account.post("/api/auth/login", json={"email": email, "password": password}).status_code == 401
     original_verify_token = re.search(r"token=([A-Za-z0-9_-]+)", sent_messages[-1][2]).group(1)
     assert account.post("/api/auth/verification/resend", json={"email": email}).status_code == 200
     verify_token = re.search(r"token=([A-Za-z0-9_-]+)", sent_messages[-1][2]).group(1)
     assert account.post("/api/auth/verify", json={"token": original_verify_token}).status_code == 400
+    with connect() as conn:
+        conn.execute(
+            "UPDATE account_tokens SET expires_at = '2000-01-01T00:00:00Z' "
+            "WHERE user_id = (SELECT id FROM users WHERE email = ?) AND purpose = 'verify_email'",
+            (email,),
+        )
+    assert account.post("/api/auth/verify", json={"token": verify_token}).status_code == 400
+    assert account.post("/api/auth/verification/resend", json={"email": email}).status_code == 200
+    verify_token = re.search(r"token=([A-Za-z0-9_-]+)", sent_messages[-1][2]).group(1)
 
     verified = account.post("/api/auth/verify", json={"token": verify_token})
     assert verified.status_code == 200
@@ -168,6 +186,23 @@ def test_email_verification_and_single_use_password_reset(monkeypatch):
 
     requested = account.post("/api/auth/password-reset", json={"email": email})
     assert requested.status_code == 200
+    assert sent_messages[-1][0] == email
+    assert sent_messages[-1][1] == "Reset your AI Interviewer password"
+    assert "/reset-password#token=" in sent_messages[-1][2]
+    assert "expires in one hour" in sent_messages[-1][2]
+    reset_token = re.search(r"token=([A-Za-z0-9_-]+)", sent_messages[-1][2]).group(1)
+    with connect() as conn:
+        conn.execute(
+            "UPDATE account_tokens SET expires_at = '2000-01-01T00:00:00Z' "
+            "WHERE user_id = (SELECT id FROM users WHERE email = ?) AND purpose = 'password_reset'",
+            (email,),
+        )
+    expired = account.post(
+        "/api/auth/password-reset/confirm",
+        json={"token": reset_token, "password": "New-Practice-Password-456"},
+    )
+    assert expired.status_code == 400
+    assert account.post("/api/auth/password-reset", json={"email": email}).status_code == 200
     reset_token = re.search(r"token=([A-Za-z0-9_-]+)", sent_messages[-1][2]).group(1)
     changed = account.post(
         "/api/auth/password-reset/confirm",
@@ -191,10 +226,36 @@ def test_email_verification_and_single_use_password_reset(monkeypatch):
     assert missing_account_reset.status_code == 200
 
 
+def test_smtp_environment_variables_load_securely(monkeypatch):
+    values = {
+        "SMTP_USERNAME": "smtp-user@example.test",
+        "SMTP_PASSWORD": "mock-test-app-password",
+        "SMTP_SENDER": "smtp-sender@example.test",
+        "SMTP_HOST": "smtp.gmail.com",
+        "SMTP_PORT": "587",
+        "SMTP_USE_TLS": "true",
+    }
+    for name, value in values.items():
+        monkeypatch.setenv(name, value)
+
+    configured = Settings(_env_file=None)
+
+    assert configured.smtp_username == values["SMTP_USERNAME"]
+    assert configured.smtp_password == SecretStr(values["SMTP_PASSWORD"])
+    assert values["SMTP_PASSWORD"] not in repr(configured.smtp_password)
+    assert configured.smtp_sender == values["SMTP_SENDER"]
+    assert configured.smtp_host == "smtp.gmail.com"
+    assert configured.smtp_port == 587
+    assert configured.smtp_use_tls is True
+
+
 def test_signup_requires_mail_configuration_when_verification_is_enabled(monkeypatch):
     monkeypatch.setattr(settings, "auth_email_verification_required", True)
     monkeypatch.setattr(settings, "smtp_host", "")
+    monkeypatch.setattr(settings, "smtp_username", "")
+    monkeypatch.setattr(settings, "smtp_password", SecretStr(""))
     monkeypatch.setattr(settings, "smtp_sender", "")
+    monkeypatch.setattr(settings, "smtp_use_tls", True)
     email = f"no-mail-{uuid4().hex}@example.test"
 
     response = TestClient(app).post(
@@ -202,6 +263,12 @@ def test_signup_requires_mail_configuration_when_verification_is_enabled(monkeyp
         json={"name": "No Mail", "email": email, "password": "Practice-Password-123"},
     )
     assert response.status_code == 503
+    assert "SMTP_USERNAME" in response.json()["detail"]
+    assert "SMTP_PASSWORD" in response.json()["detail"]
+    assert "SMTP_SENDER" in response.json()["detail"]
+    assert "SMTP_HOST=smtp.gmail.com" in response.json()["detail"]
+    assert "SMTP_PORT=587" in response.json()["detail"]
+    assert "SMTP_USE_TLS=true" in response.json()["detail"]
     with connect() as conn:
         assert conn.execute("SELECT id FROM users WHERE email = ?", (email,)).fetchone() is None
 
@@ -219,6 +286,9 @@ def test_smtp_sender_uses_tls_and_environment_credentials(monkeypatch):
     calls = []
 
     class FakeSMTP:
+        def __init__(self, host, port, timeout):
+            calls.append(("connect", host, port, timeout))
+
         def __enter__(self):
             return self
 
@@ -232,7 +302,15 @@ def test_smtp_sender_uses_tls_and_environment_credentials(monkeypatch):
             calls.append(("login", username, password))
 
         def send_message(self, message):
-            calls.append(("send", message["To"], message["Subject"]))
+            calls.append(
+                (
+                    "send",
+                    message["From"],
+                    message["To"],
+                    message["Subject"],
+                    message.get_content(),
+                )
+            )
 
     monkeypatch.setattr(email_service.settings, "smtp_host", "smtp.gmail.com")
     monkeypatch.setattr(email_service.settings, "smtp_port", 587)
@@ -240,11 +318,163 @@ def test_smtp_sender_uses_tls_and_environment_credentials(monkeypatch):
     monkeypatch.setattr(email_service.settings, "smtp_password", SecretStr("app-password"))
     monkeypatch.setattr(email_service.settings, "smtp_sender", "sender@example.test")
     monkeypatch.setattr(email_service.settings, "smtp_use_tls", True)
-    monkeypatch.setattr(email_service.smtplib, "SMTP", lambda *args, **kwargs: FakeSMTP())
+    monkeypatch.setattr(email_service.settings, "smtp_timeout_seconds", 10)
+    monkeypatch.setattr(email_service.smtplib, "SMTP", FakeSMTP)
 
     email_service.send_email("person@example.test", "Test message", "Body")
-    assert [call[0] for call in calls] == ["starttls", "login", "send"]
-    assert calls[-1] == ("send", "person@example.test", "Test message")
+    assert calls[0] == ("connect", "smtp.gmail.com", 587, 10)
+    assert [call[0] for call in calls] == ["connect", "starttls", "login", "send"]
+    assert isinstance(calls[1][1], ssl.SSLContext)
+    assert calls[2] == ("login", "sender@example.test", "app-password")
+    assert calls[-1] == (
+        "send",
+        "sender@example.test",
+        "person@example.test",
+        "Test message",
+        "Body\n",
+    )
+
+
+@pytest.mark.parametrize(
+    "setting_name, missing_value",
+    [
+        ("smtp_username", ""),
+        ("smtp_password", SecretStr("")),
+        ("smtp_use_tls", False),
+    ],
+)
+def test_smtp_requires_credentials_and_tls(monkeypatch, setting_name, missing_value):
+    monkeypatch.setattr(email_service.settings, "smtp_host", "smtp.gmail.com")
+    monkeypatch.setattr(email_service.settings, "smtp_username", "sender@example.test")
+    monkeypatch.setattr(email_service.settings, "smtp_password", SecretStr("mock-app-password"))
+    monkeypatch.setattr(email_service.settings, "smtp_sender", "sender@example.test")
+    monkeypatch.setattr(email_service.settings, "smtp_use_tls", True)
+    monkeypatch.setattr(email_service.settings, setting_name, missing_value)
+
+    assert not email_service.is_email_configured()
+    with pytest.raises(email_service.EmailDeliveryError) as error:
+        email_service.send_email("person@example.test", "Test", "Body")
+    assert error.value.category == "configuration"
+
+
+def test_smtp_authentication_failure_is_sanitized(monkeypatch):
+    class FailedLoginSMTP:
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *_):
+            return False
+
+        def starttls(self, context):
+            pass
+
+        def login(self, username, password):
+            raise smtplib.SMTPAuthenticationError(535, b"authentication failed")
+
+    monkeypatch.setattr(email_service.settings, "smtp_host", "smtp.gmail.com")
+    monkeypatch.setattr(email_service.settings, "smtp_username", "sender@example.test")
+    monkeypatch.setattr(email_service.settings, "smtp_password", SecretStr("mock-app-password"))
+    monkeypatch.setattr(email_service.settings, "smtp_sender", "sender@example.test")
+    monkeypatch.setattr(email_service.settings, "smtp_use_tls", True)
+    monkeypatch.setattr(email_service.smtplib, "SMTP", lambda *args, **kwargs: FailedLoginSMTP())
+
+    with pytest.raises(email_service.EmailDeliveryError) as error:
+        email_service.send_email("person@example.test", "Test", "Body")
+
+    assert error.value.category == "authentication"
+    assert "mock-app-password" not in str(error.value)
+    assert "sender@example.test" not in str(error.value)
+
+
+def test_smtp_delivery_failure_is_classified(monkeypatch):
+    class FailedDeliverySMTP:
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *_):
+            return False
+
+        def starttls(self, context):
+            pass
+
+        def login(self, username, password):
+            pass
+
+        def send_message(self, message):
+            raise smtplib.SMTPDataError(554, b"delivery rejected")
+
+    monkeypatch.setattr(email_service.settings, "smtp_host", "smtp.gmail.com")
+    monkeypatch.setattr(email_service.settings, "smtp_username", "sender@example.test")
+    monkeypatch.setattr(email_service.settings, "smtp_password", SecretStr("mock-app-password"))
+    monkeypatch.setattr(email_service.settings, "smtp_sender", "sender@example.test")
+    monkeypatch.setattr(email_service.settings, "smtp_use_tls", True)
+    monkeypatch.setattr(email_service.smtplib, "SMTP", lambda *args, **kwargs: FailedDeliverySMTP())
+
+    with pytest.raises(email_service.EmailDeliveryError) as error:
+        email_service.send_email("person@example.test", "Test", "Body")
+
+    assert error.value.category == "delivery"
+    assert "delivery rejected" not in str(error.value)
+
+
+def test_signup_delivery_failure_removes_unverified_account(monkeypatch, caplog):
+    monkeypatch.setattr(settings, "auth_email_verification_required", True)
+    monkeypatch.setattr(settings, "smtp_host", "smtp.gmail.com")
+    monkeypatch.setattr(settings, "smtp_username", "smtp-user@example.test")
+    monkeypatch.setattr(settings, "smtp_password", SecretStr("mock-app-password"))
+    monkeypatch.setattr(settings, "smtp_sender", "smtp-sender@example.test")
+    monkeypatch.setattr(settings, "smtp_use_tls", True)
+    email = f"signup-mail-failure-{uuid4().hex}@example.test"
+
+    def reject_delivery(*_args):
+        raise email_service.EmailDeliveryError("authentication", "SMTP authentication failed.")
+
+    monkeypatch.setattr("app.api.routes.auth.send_email", reject_delivery)
+    response = TestClient(app).post(
+        "/api/auth/signup",
+        json={"name": "Mail Failure", "email": email, "password": "Practice-Password-123"},
+    )
+
+    assert response.status_code == 503
+    assert "mock-app-password" not in response.text
+    assert email not in caplog.text
+    assert "authentication" in caplog.text
+    with connect() as conn:
+        assert conn.execute("SELECT id FROM users WHERE email = ?", (email,)).fetchone() is None
+
+
+def test_password_reset_mail_failure_is_logged_without_secrets_or_stale_token(monkeypatch, caplog):
+    monkeypatch.setattr(settings, "auth_email_verification_required", False)
+    monkeypatch.setattr(settings, "smtp_host", "smtp.gmail.com")
+    monkeypatch.setattr(settings, "smtp_username", "smtp-user@example.test")
+    monkeypatch.setattr(settings, "smtp_password", SecretStr("mock-app-password"))
+    monkeypatch.setattr(settings, "smtp_sender", "smtp-sender@example.test")
+    monkeypatch.setattr(settings, "smtp_use_tls", True)
+    account = TestClient(app)
+    email = f"mail-failure-{uuid4().hex}@example.test"
+    created = account.post(
+        "/api/auth/signup",
+        json={"name": "Mail Failure", "email": email, "password": "Practice-Password-123"},
+    )
+    assert created.status_code == 200
+
+    def reject_delivery(*_args):
+        raise email_service.EmailDeliveryError("authentication", "SMTP authentication failed.")
+
+    monkeypatch.setattr("app.api.routes.auth.send_email", reject_delivery)
+    response = account.post("/api/auth/password-reset", json={"email": email})
+
+    assert response.status_code == 200
+    assert response.json() == {"status": "sent_if_account_exists"}
+    assert "authentication" in caplog.text
+    assert email not in caplog.text
+    assert "mock-app-password" not in caplog.text
+    with connect() as conn:
+        assert conn.execute(
+            "SELECT token_hash FROM account_tokens WHERE purpose = 'password_reset' "
+            "AND user_id = (SELECT id FROM users WHERE email = ?)",
+            (email,),
+        ).fetchone() is None
 
 
 def test_interview_access_is_scoped_to_account():
@@ -316,6 +546,34 @@ def test_health_reports_video_configuration_without_secrets(monkeypatch):
         "groq_configured": bool(settings.groq_api_key),
         "video_configured": False,
     }
+
+
+def test_health_reports_database_unavailable_without_leaking_details(monkeypatch):
+    def unavailable_database():
+        raise sqlite3.OperationalError("private database path")
+
+    monkeypatch.setattr("app.main.connect", unavailable_database)
+    response = client.get("/api/health")
+
+    assert response.status_code == 503
+    assert response.json() == {"detail": "Database unavailable."}
+    assert "private database path" not in response.text
+
+
+def test_database_uses_sqlite_foreign_keys_and_rejects_unknown_url(monkeypatch):
+    with connect() as conn:
+        assert conn.execute("PRAGMA foreign_keys").fetchone()[0] == 1
+        with pytest.raises(sqlite3.IntegrityError):
+            conn.execute(
+                """INSERT INTO resumes
+                   (id, candidate_id, original_filename, processing_status, created_at)
+                   VALUES (?, ?, ?, ?, ?)""",
+                (generate_id(), "missing-candidate", "resume.pdf", "completed", utc_now()),
+            )
+
+    monkeypatch.setattr(settings, "database_url", "postgresql://unsupported")
+    with pytest.raises(ValueError, match="Only SQLite"):
+        db_path()
 
 
 def test_create_candidate_validation():

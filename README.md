@@ -14,15 +14,29 @@ This is a practice tool, not a hiring or employability assessment.
 
 ## Deploy on Render
 
-The root `render.yaml` defines the app as a free Python web service. To deploy:
+The root `render.yaml` defines the existing free Python web service. To update this deployment:
 
-1. Sign in to Render and choose **New → Blueprint**.
-2. Connect `hamsacp58-dot/ai-interviewer` and select the `main` branch.
-3. Review the Blueprint and choose the **Free** plan; do not upgrade to a paid service.
-4. Enter your Groq API key as the `GROQ_API_KEY` secret in Render. Never put it in this repository or share it in chat.
-5. Set `SMTP_USERNAME` to the Gmail account, `SMTP_PASSWORD` to its app password, and `SMTP_SENDER` to the sender address. Keep these values in Render's environment settings only.
-6. Create the service and wait for the deployment to finish. Render assigns the real `onrender.com` address.
-7. Open that address and check `/api/health`. Update the README and the repository's GitHub Website field after the deployment has been verified.
+1. Open the existing `ai-interviewer` service in Render and confirm it uses this repository's `main` branch. Do not create another service or change the current URL.
+2. Check that the build command is `pip install -r requirements.txt` and the start command is `uvicorn app.main:app --host 0.0.0.0 --port $PORT`.
+3. Configure `GROQ_API_KEY` for text features and the three SMTP variables for account email. Add `BEYOND_PRESENCE_AGENT_ID` only if you intend to enable video. Keep credentials in Render's environment settings only.
+4. Save the environment changes, wait for the existing service to deploy, then check its existing URL and `/api/health`.
+
+### Render email environment variables
+
+The existing `render.yaml` already declares the SMTP settings. For the existing Render service, open **Environment** and make sure these exact variables are present. The `sync: false` values are secrets that the blueprint does not populate; add them in Render rather than in this repository.
+
+| Variable | Value |
+| --- | --- |
+| `SMTP_HOST` | `smtp.gmail.com` |
+| `SMTP_PORT` | `587` |
+| `SMTP_USE_TLS` | `true` (STARTTLS) |
+| `SMTP_USERNAME` | Your Gmail account address |
+| `SMTP_PASSWORD` | That account's Google App Password (not its normal password) |
+| `SMTP_SENDER` | The same Gmail address or an authorized Gmail alias |
+| `AUTH_EMAIL_VERIFICATION_REQUIRED` | `true` |
+| `PUBLIC_BASE_URL` | `https://ai-interviewer-3e5l.onrender.com` |
+
+For an existing deployment, add or update the values in that service's **Environment** page, save, and wait for Render to redeploy. Gmail requires a Google App Password and permission for the sender address. Do not put the password in `render.yaml`, Git, or chat. If one of the SMTP settings is missing, registration, verification-link resend, and password recovery return a configuration error naming the required settings.
 
 The public service supports account login, but its Try Demo flow is intentionally public. It uses an ephemeral filesystem, so accounts, sessions, and interview data can be lost when the service sleeps, restarts, or redeploys. Do not upload sensitive resumes or use this as a production service. Text interview features need a working Groq key; video mode needs a Beyond Presence Managed Agent ID configured in Render.
 
@@ -103,6 +117,7 @@ AUTH_EMAIL_VERIFICATION_REQUIRED=false
 PUBLIC_BASE_URL=http://127.0.0.1:8000
 SMTP_HOST=smtp.gmail.com
 SMTP_PORT=587
+# Gmail address, Gmail App Password, and the same address or an authorized alias:
 SMTP_USERNAME=
 SMTP_PASSWORD=
 SMTP_SENDER=
@@ -112,7 +127,11 @@ SMTP_TIMEOUT_SECONDS=10
 
 Set `GROQ_API_KEY` to your own Groq key. Set `BEYOND_PRESENCE_AGENT_ID` only when enabling video mode. The agent ID is used to build the provider iframe URL; this app does not call the Beyond Presence REST API or require its API key. Keep API keys private and review each provider's data-handling terms before sending resume text, answers, voice, or video to it.
 
-For email verification, set `AUTH_EMAIL_VERIFICATION_REQUIRED=true` and configure the SMTP host, port, sender, and credentials. Gmail users should use a Gmail app password for `SMTP_PASSWORD`, not their normal account password. Keep SMTP credentials only in environment variables or your deployment's secret settings. `PUBLIC_BASE_URL` must be the canonical HTTPS origin in production so emailed links point to the correct site. Local development defaults to verification disabled.
+For Gmail SMTP, keep `SMTP_HOST=smtp.gmail.com`, `SMTP_PORT=587`, and `SMTP_USE_TLS=true` (STARTTLS). Set `SMTP_USERNAME` to the Gmail account, `SMTP_PASSWORD` to that account's 16-character Google App Password (without spaces, not its normal password), and `SMTP_SENDER` to that account or an authorized Gmail alias. All three values and TLS are required; the application refuses to send mail with missing credentials or TLS disabled. Store credentials only in environment variables or deployment secret settings. `.env` is ignored by Git; `.env.example` contains empty placeholders.
+
+To enable account verification, set `AUTH_EMAIL_VERIFICATION_REQUIRED=true`. `PUBLIC_BASE_URL` must be the canonical HTTPS origin in production so emailed links point to the correct site. Local development defaults to verification disabled.
+
+To safely verify real delivery after configuring the Render environment variables, use an inbox you control: create a new account, receive and open its verification email, then request a password reset for that account, receive the reset email, and complete the reset. Do not share the App Password or the links/tokens from either email. Mocked tests do not establish live delivery; delivery is verified only after the emails arrive in that inbox.
 
 ## Run
 
@@ -156,7 +175,7 @@ Set `AUTH_COOKIE_SECURE=true` when serving the application over HTTPS. Render co
 pytest -q
 ```
 
-Tests cover provider-independent behavior and mock provider calls; they do not verify live Groq or Beyond Presence credentials or external service availability.
+Tests cover provider-independent behavior and mock SMTP/provider calls; they do not verify live Gmail, Groq, or Beyond Presence credentials or external service availability.
 
 ## Modes and limitations
 
@@ -165,7 +184,7 @@ Tests cover provider-independent behavior and mock provider calls; they do not v
 - If the video agent ID is missing, video start returns a user-friendly message; `/api/health` reports `video_configured: false`. This flag checks that an ID is set, not that the provider agent is reachable.
 - Resume text and text answers are sent to Groq when using AI features. Video/audio is processed by Beyond Presence when video mode is used.
 - Interview APIs require either a valid account session or a temporary demo session. Interview records are scoped to their creating account or demo session. The public demo is shared only within the browser session that opened it; it does not provide account-backed data retention.
-- Email verification is enabled in the Render blueprint but requires SMTP credentials to be added to the service before account creation can send mail. The user can test account flows locally with verification disabled; tests use a mocked SMTP transport.
+- Email verification is enabled in the Render blueprint but requires SMTP credentials to be added to the service before account creation can send mail. Real email delivery has not been verified by the test suite; tests use a mocked SMTP transport.
 - SQLite is used for both account and interview data. Data may be lost when the free Render service sleeps, restarts, or redeploys; durable storage requires a managed database or persistent disk.
 - Fixed-window request limits: signup 5/email/hour, login 10/email/15 minutes, verification resend and reset requests 3/email/15 minutes, candidate creation 10/account-or-demo/hour, resume uploads 5/account-or-demo/hour, interview starts 10/account-or-demo/hour, and answer evaluations 50/account-or-demo/hour. These basic application limits are not a replacement for edge-level abuse monitoring.
 - Account deletion is not currently exposed as a user-facing account setting.

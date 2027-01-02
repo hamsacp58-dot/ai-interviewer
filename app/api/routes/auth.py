@@ -23,6 +23,10 @@ DEMO_TTL_HOURS = 12
 EMAIL_LOCAL_PATTERN = re.compile(r"^[A-Z0-9.!#$%&'*+/=?^_`{|}~-]+$", re.IGNORECASE)
 EMAIL_DOMAIN_LABEL_PATTERN = re.compile(r"^[A-Z0-9](?:[A-Z0-9-]{0,61}[A-Z0-9])?$", re.IGNORECASE)
 logger = logging.getLogger(__name__)
+SMTP_CONFIGURATION_INSTRUCTIONS = (
+    "Configure SMTP_USERNAME, SMTP_PASSWORD, and SMTP_SENDER; for Gmail, use "
+    "SMTP_HOST=smtp.gmail.com, SMTP_PORT=587, and SMTP_USE_TLS=true."
+)
 
 
 def _token_digest(token: str) -> str:
@@ -265,7 +269,13 @@ def signup(payload: AccountCreate, request: Request, response: Response):
     enforce_rate_limit("auth-signup", payload.email, 5, 3600)
     verification_required = settings.auth_email_verification_required
     if verification_required and not is_email_configured():
-        raise HTTPException(status_code=503, detail="Email verification is not configured on this server.")
+        raise HTTPException(
+            status_code=503,
+            detail=(
+                "Email verification is not configured on this server. "
+                f"{SMTP_CONFIGURATION_INSTRUCTIONS}"
+            ),
+        )
     with connect() as conn:
         existing = conn.execute("SELECT id FROM users WHERE email = ?", (payload.email,)).fetchone()
         if existing:
@@ -297,6 +307,7 @@ def signup(payload: AccountCreate, request: Request, response: Response):
                 "This link expires in 24 hours. If you did not create this account, ignore this email.",
             )
         except EmailDeliveryError as exc:
+            logger.warning("Signup verification email delivery failed (category=%s).", exc.category)
             with connect() as conn:
                 conn.execute("DELETE FROM account_tokens WHERE user_id = ?", (user_id,))
                 conn.execute("DELETE FROM users WHERE id = ?", (user_id,))
@@ -346,7 +357,10 @@ def verify_email(payload: TokenRequest):
 def resend_verification(payload: EmailRequest, request: Request):
     enforce_rate_limit("verification-resend", payload.email, 3, 900)
     if not is_email_configured():
-        raise HTTPException(status_code=503, detail="Email delivery is not configured on this server.")
+        raise HTTPException(
+            status_code=503,
+            detail=f"Email delivery is not configured on this server. {SMTP_CONFIGURATION_INSTRUCTIONS}",
+        )
     with connect() as conn:
         user = conn.execute(
             "SELECT id, email_verified_at FROM users WHERE email = ?",
@@ -361,8 +375,13 @@ def resend_verification(payload: EmailRequest, request: Request):
                 f"Verify your email address using this link:\n\n{_auth_link(request, '/verify-email', token)}\n\n"
                 "This link expires in 24 hours. If you did not request this, ignore this email.",
             )
-        except EmailDeliveryError:
-            logger.warning("Verification email delivery failed.")
+        except EmailDeliveryError as exc:
+            logger.warning("Verification email delivery failed (category=%s).", exc.category)
+            with connect() as conn:
+                conn.execute(
+                    "DELETE FROM account_tokens WHERE token_hash = ?",
+                    (_token_digest(token),),
+                )
     return {"status": "sent_if_account_exists"}
 
 
@@ -370,7 +389,10 @@ def resend_verification(payload: EmailRequest, request: Request):
 def request_password_reset(payload: EmailRequest, request: Request):
     enforce_rate_limit("password-reset", payload.email, 3, 900)
     if not is_email_configured():
-        raise HTTPException(status_code=503, detail="Email delivery is not configured on this server.")
+        raise HTTPException(
+            status_code=503,
+            detail=f"Email delivery is not configured on this server. {SMTP_CONFIGURATION_INSTRUCTIONS}",
+        )
     with connect() as conn:
         user = conn.execute(
             "SELECT id, email_verified_at FROM users WHERE email = ?",
@@ -385,8 +407,13 @@ def request_password_reset(payload: EmailRequest, request: Request):
                 f"Set a new password using this link:\n\n{_auth_link(request, '/reset-password', token)}\n\n"
                 "This link expires in one hour. If you did not request this, ignore this email.",
             )
-        except EmailDeliveryError:
-            logger.warning("Password reset email delivery failed.")
+        except EmailDeliveryError as exc:
+            logger.warning("Password reset email delivery failed (category=%s).", exc.category)
+            with connect() as conn:
+                conn.execute(
+                    "DELETE FROM account_tokens WHERE token_hash = ?",
+                    (_token_digest(token),),
+                )
     return {"status": "sent_if_account_exists"}
 
 
