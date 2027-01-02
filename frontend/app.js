@@ -50,7 +50,7 @@ function showPriyaTyping() {
   indicator.className = "message typing-message";
   indicator.innerHTML = `
     <span class="priya-avatar" aria-hidden="true">${document.querySelector(".interviewer-identity .priya-avatar").innerHTML}</span>
-    <div class="typing-bubble"><span>Priya is typing</span><i></i><i></i><i></i></div>
+    <div class="typing-bubble"><span>Rahul is typing</span><i></i><i></i><i></i></div>
   `;
   messages.appendChild(indicator);
   messages.scrollTop = messages.scrollHeight;
@@ -84,10 +84,62 @@ async function loadAccountOptions() {
     document.getElementById("logoutButton").classList.remove("hidden");
   } catch (error) {
     document.getElementById("accountName").textContent = "Guest demo";
+    return;
   }
+  await loadInterviewHistory();
 }
 
 loadAccountOptions();
+
+async function loadInterviewHistory() {
+  try {
+    const data = await api("/api/interviews/history");
+    if (!Array.isArray(data.interviews) || data.interviews.length === 0) return;
+
+    const container = document.getElementById("interviewHistory");
+    const list = document.getElementById("interviewHistoryList");
+    for (const interview of data.interviews) {
+      const item = document.createElement("article");
+      item.className = "previous-report";
+
+      const details = document.createElement("div");
+      details.className = "previous-report-details";
+      const title = document.createElement("strong");
+      title.textContent = `${interview.target_role} · ${interview.candidate_name}`;
+      const date = document.createElement("span");
+      date.textContent = new Date(interview.created_at).toLocaleDateString();
+      details.append(title, date);
+
+      const score = document.createElement("strong");
+      score.className = "previous-report-score";
+      score.textContent = `${Number(interview.overall_score).toFixed(1)} / 100`;
+
+      const button = document.createElement("button");
+      button.className = "secondary-button";
+      button.type = "button";
+      button.textContent = "View report";
+      button.addEventListener("click", async () => {
+        button.disabled = true;
+        try {
+          state.interviewId = interview.interview_id;
+          const report = await api(`/api/interviews/${encodeURIComponent(interview.interview_id)}/report`);
+          renderResults(report.report);
+          showView("resultsView");
+        } catch (error) {
+          toast(error.message);
+        } finally {
+          button.disabled = false;
+        }
+      });
+
+      item.append(details, score, button);
+      list.appendChild(item);
+    }
+    container.classList.remove("hidden");
+  } catch (error) {
+    toast(error.message);
+  }
+}
 
 document.getElementById("logoutButton").addEventListener("click", async () => {
   try {
@@ -160,6 +212,7 @@ async function uploadResume(file) {
     document.getElementById("continueMode").disabled = false;
   } catch (error) {
     document.getElementById("fileLabel").textContent = "Choose a PDF resume";
+    resumeFile.value = "";
     toast(error.message);
   }
 }

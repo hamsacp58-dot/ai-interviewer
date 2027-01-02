@@ -31,13 +31,6 @@ class GroqService:
                     response_format={"type": "json_object"},
                     timeout=45,
                 )
-                content = response.choices[0].message.content or ""
-                return json.loads(content)
-            except json.JSONDecodeError:
-                if attempt == 0:
-                    user = "Your previous response was invalid JSON. Return only valid JSON matching the requested structure.\n\n" + user
-                    continue
-                raise GroqServiceError("The model returned invalid JSON.")
             except RateLimitError as exc:
                 raise GroqServiceError("Groq is temporarily rate limited. Please retry shortly.") from exc
             except APITimeoutError as exc:
@@ -55,6 +48,23 @@ class GroqService:
                         "Groq rejected the API credentials or model access. Check GROQ_API_KEY and GROQ_MODEL."
                     ) from exc
                 raise GroqServiceError(f"Groq rejected the request (HTTP {exc.status_code}).") from exc
+
+            try:
+                content = response.choices[0].message.content
+            except (AttributeError, IndexError, TypeError) as exc:
+                raise GroqServiceError("The model returned an incomplete response.") from exc
+            if not isinstance(content, str) or not content.strip():
+                raise GroqServiceError("The model returned an empty response.")
+            try:
+                result = json.loads(content)
+            except json.JSONDecodeError:
+                if attempt == 0:
+                    user = "Your previous response was invalid JSON. Return only valid JSON matching the requested structure.\n\n" + user
+                    continue
+                raise GroqServiceError("The model returned invalid JSON.")
+            if not isinstance(result, dict):
+                raise GroqServiceError("The model returned JSON with an invalid structure.")
+            return result
         raise GroqServiceError("The model did not return valid JSON.")
 
     def analyze_resume(self, extracted_text: str) -> dict[str, Any]:

@@ -9,13 +9,25 @@ def validate_question_plan(plan: dict[str, Any], count: int) -> list[dict[str, A
         raise ValueError("The question plan was empty.")
 
     validated = []
+    question_ids = set()
     for index, item in enumerate(raw_questions[:count], start=1):
-        if not isinstance(item, dict) or not str(item.get("text", "")).strip():
+        if not isinstance(item, dict):
             raise ValueError("The question plan contains an invalid question.")
+        text = item.get("text")
+        if not isinstance(text, str) or not text.strip():
+            raise ValueError("The question plan contains an invalid question.")
+        question_id = item.get("question_id")
+        if not isinstance(question_id, str) or not question_id.strip():
+            question_id = f"Q{index}"
+        else:
+            question_id = question_id.strip()
+        if question_id in question_ids:
+            raise ValueError("The question plan contains duplicate question IDs.")
+        question_ids.add(question_id)
         validated.append(
             {
-                "question_id": str(item.get("question_id") or f"Q{index}"),
-                "text": str(item["text"]).strip(),
+                "question_id": question_id,
+                "text": text.strip(),
                 "category": str(item.get("category") or "technical"),
                 "difficulty": str(item.get("difficulty") or "intermediate"),
                 "competency": str(item.get("competency") or "Role knowledge"),

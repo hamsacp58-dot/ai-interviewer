@@ -1,6 +1,6 @@
 from fastapi import APIRouter, HTTPException, Request
 
-from app.api.routes.auth import enforce_rate_limit, require_interview_owner
+from app.api.routes.auth import enforce_rate_limit, get_access_owner, require_interview_owner
 from app.database import connect, json_rows, json_value, utc_now
 from app.core.security import generate_id
 from app.schemas.interview import AnswerSubmit, InterviewStart
@@ -10,6 +10,24 @@ from app.services.scoring_service import calculate_report, validate_evaluation
 from app.services.video_service import video_status
 
 router = APIRouter(prefix="/api/interviews", tags=["interviews"])
+
+
+@router.get("/history")
+def interview_history(request: Request):
+    owner_id = get_access_owner(request)
+    with connect() as conn:
+        rows = conn.execute(
+            """SELECT i.id AS interview_id, c.name AS candidate_name, c.target_role,
+                      r.overall_score, r.created_at
+               FROM interviews i
+               JOIN candidates c ON c.id = i.candidate_id
+               JOIN reports r ON r.interview_id = i.id
+               WHERE c.owner_id = ? AND i.status = 'completed' AND i.mode = 'text'
+               ORDER BY r.created_at DESC
+               LIMIT 50""",
+            (owner_id,),
+        ).fetchall()
+    return {"interviews": [dict(row) for row in rows]}
 
 
 @router.post("/{interview_id}/start")

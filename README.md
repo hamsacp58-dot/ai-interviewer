@@ -51,6 +51,7 @@ The public service supports account login, but its Try Demo flow is intentionall
 - Session deletion from the privacy dialog
 - Optional Beyond Presence video-agent embed
 - Email/password accounts with secure password hashing and session cookies
+- Private history for signed-in users to reopen completed text interview reports
 - Optional email verification and single-use, time-limited password-reset links over configurable SMTP
 - Fixed-window request limits on sign-in, signup, resume uploads, and AI-backed interview actions
 - Account-owned interview sessions plus an isolated, temporary public demo session
@@ -159,6 +160,7 @@ Set `AUTH_COOKIE_SECURE=true` when serving the application over HTTPS. Render co
 | `POST` | `/api/interviews/{interview_id}/finish` | Finish an interview and create its text report |
 | `GET` | `/api/interviews/{interview_id}/report` | Retrieve a text interview report |
 | `GET` | `/api/interviews/{interview_id}/report/pdf` | Download a text interview report as PDF |
+| `GET` | `/api/interviews/history` | List the signed-in user's completed text interview reports |
 | `DELETE` | `/api/interviews/{interview_id}` | Delete an interview session and its associated data |
 | `POST` | `/api/auth/signup` | Create an account and sign in |
 | `POST` | `/api/auth/login` | Sign in with an email and password |

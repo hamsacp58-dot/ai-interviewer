@@ -1,3 +1,5 @@
+import pytest
+
 from app.services.scoring_service import calculate_report, validate_evaluation
 
 
@@ -53,4 +55,10 @@ def test_missing_categories_are_renormalized():
     assert 0 <= report["overall_score"] <= 100
     assert report["ended_early"] is True
     assert len(report["question_feedback"]) == 1
+
+
+@pytest.mark.parametrize("score", [True, 4.5, "4"])
+def test_validate_evaluation_rejects_non_integer_scores(score):
+    with pytest.raises(ValueError, match="per-answer score"):
+        validate_evaluation({"score": score}, "Q1")
 

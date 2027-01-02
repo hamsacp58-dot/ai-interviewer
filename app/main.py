@@ -1,3 +1,4 @@
+import sqlite3
 from pathlib import Path
 
 from fastapi import FastAPI, HTTPException, Request
@@ -44,6 +45,11 @@ app.include_router(auth_router)
 
 @app.get("/api/health")
 def health():
+    try:
+        with connect() as conn:
+            conn.execute("SELECT 1")
+    except sqlite3.Error as exc:
+        raise HTTPException(status_code=503, detail="Database unavailable.") from exc
     return {
         "status": "ok",
         "groq_configured": bool(settings.groq_api_key),

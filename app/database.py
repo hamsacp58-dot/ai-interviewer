@@ -1,7 +1,9 @@
 import json
 import sqlite3
+from contextlib import contextmanager
 from datetime import datetime, timezone
 from pathlib import Path
+from typing import Iterator
 
 from app.core.config import settings
 
@@ -10,13 +12,22 @@ def db_path() -> Path:
     if settings.database_url.startswith("sqlite:///"):
         value = settings.database_url.removeprefix("sqlite:///")
         return Path(value).resolve()
-    return Path("ai_interviewer.db").resolve()
+    raise ValueError("Only SQLite DATABASE_URL values are supported.")
 
 
-def connect() -> sqlite3.Connection:
+@contextmanager
+def connect() -> Iterator[sqlite3.Connection]:
     connection = sqlite3.connect(db_path(), check_same_thread=False)
     connection.row_factory = sqlite3.Row
-    return connection
+    connection.execute("PRAGMA foreign_keys = ON")
+    try:
+        yield connection
+        connection.commit()
+    except BaseException:
+        connection.rollback()
+        raise
+    finally:
+        connection.close()
 
 
 def utc_now() -> str:

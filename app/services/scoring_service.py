@@ -18,10 +18,9 @@ CATEGORY_LABELS = {
 
 
 def validate_evaluation(evaluation: dict[str, Any], question_id: str) -> dict[str, Any]:
-    try:
-        score = int(evaluation["score"])
-    except (KeyError, TypeError, ValueError) as exc:
-        raise ValueError("Invalid per-answer score.") from exc
+    score = evaluation.get("score")
+    if not isinstance(score, int) or isinstance(score, bool):
+        raise ValueError("Invalid per-answer score.")
     if not 0 <= score <= 5:
         raise ValueError("Per-answer score must be from 0 through 5.")
 

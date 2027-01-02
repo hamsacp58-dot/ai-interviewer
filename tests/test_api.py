@@ -10,9 +10,9 @@ from fastapi.testclient import TestClient
 from pydantic import SecretStr
 
 from app.main import app
-from app.database import connect, init_db, json_value, utc_now
+from app.database import connect, db_path, init_db, json_value, utc_now
 from app.core.security import generate_id
-from app.core.config import settings
+from app.core.config import Settings, settings
 from app.api.routes.auth import enforce_rate_limit
 from app.services import email_service
 
@@ -755,24 +755,37 @@ def test_text_interview_starts_without_video_agent(monkeypatch):
 
 def test_text_interview_complete_flow_with_mocked_ai(monkeypatch):
     from app.api.routes import interviews as interview_routes
+    from app.api.routes import resumes as resume_routes
+    import fitz
 
     candidate = client.post(
         "/api/candidates",
         json={"name": "Flow Candidate", "target_role": "Python Developer"},
     ).json()
     interview_id = candidate["interview_id"]
+    document = fitz.open()
+    document.new_page().insert_text((72, 72), "Python developer with FastAPI experience.")
+    resume_pdf = document.tobytes()
+    document.close()
+    monkeypatch.setattr(
+        resume_routes,
+        "analyze_resume",
+        lambda text: {"skills": ["Python", "FastAPI"], "education": [], "experience": [], "projects": []},
+    )
+    uploaded = client.post(
+        f"/api/interviews/{interview_id}/resume",
+        files={"file": ("resume.pdf", resume_pdf, "application/pdf")},
+    )
+    assert uploaded.status_code == 200
+    assert uploaded.json()["extraction_succeeded"] is True
+    assert uploaded.json()["summary"]["skills"] == ["Python", "FastAPI"]
     with connect() as conn:
-        candidate_id = conn.execute(
-            "SELECT candidate_id FROM interviews WHERE id = ?",
+        stored_resume = conn.execute(
+            """SELECT extracted_text, structured_summary FROM resumes
+               WHERE candidate_id = (SELECT candidate_id FROM interviews WHERE id = ?)""",
             (interview_id,),
-        ).fetchone()["candidate_id"]
-        conn.execute(
-            """INSERT INTO resumes
-               (id, candidate_id, original_filename, extracted_text, structured_summary,
-                processing_status, created_at)
-               VALUES (?, ?, ?, ?, ?, ?, ?)""",
-            (generate_id(), candidate_id, "resume.pdf", "Python developer", "{}", "completed", utc_now()),
-        )
+        ).fetchone()
+    assert "FastAPI experience" in stored_resume["extracted_text"]
 
     monkeypatch.setattr(
         interview_routes,
